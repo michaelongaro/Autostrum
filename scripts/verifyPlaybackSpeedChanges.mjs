@@ -76,6 +76,7 @@ async function verifyScheduler({
   loops = 1,
   stopAt = 40,
   startIndex = 0,
+  startLoopIndex = 0,
   loopDelay = 0,
 }) {
   const audioContext = fakeAudioContext();
@@ -118,6 +119,7 @@ async function verifyScheduler({
       compiledChords: columns,
       adjChordCount: columns.length * loops,
       startChordIndex: startIndex,
+      startLoopIndex,
       playbackStartTime: 0.03,
       playbackSpeed: 1,
       loopDelayChordCount: loopDelay,
@@ -178,6 +180,13 @@ async function verifyScheduler({
       .some((update) => update.audioMetadata?.playing === false),
     "no pause during a speed change",
   );
+  for (const note of notes) {
+    assert.equal(
+      note.variationSeed,
+      startLoopIndex + columns.indexOf(note.currColumn),
+      "pick variation tracks the original column across speed changes, seeks and loop copies",
+    );
+  }
   for (let index = 1; index < notes.length; index++) {
     const previous = notes[index - 1];
     close(
@@ -290,6 +299,7 @@ assert.equal(resume.notes.length, 14);
 
 const loop = await verifyScheduler({
   columns: [column(0, 120, "eighth"), column(1, 90), column(2, 60)],
+  startLoopIndex: 4,
   loopDelay: 1,
   loops: 3,
   looping: true,

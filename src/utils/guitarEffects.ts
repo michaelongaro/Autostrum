@@ -39,6 +39,7 @@ type Voice = {
   releaseAt: number;
   stopAt: number;
   sampleGain: number;
+  pickGain: number;
   ended: boolean;
   gainPoints: Point[];
   pitchPoints: Point[];
@@ -59,6 +60,8 @@ const SILENCE = 0.0001;
 const RELEASE_SECONDS = 0.012;
 const STOP_RELEASE_SECONDS = 0.025;
 const MAX_LEGATO_SAMPLE_GAIN = 3;
+const MAX_PICK_GAIN_DB = 0.5;
+const PICK_ATTACK_SETTLE_SECONDS = 0.055;
 const voices = new WeakMap<AudioBufferSourceNode, Voice>();
 const stringVoices = new WeakMap<PlaybackStrings, Set<Voice>>();
 const attackOffsets = new WeakMap<
@@ -78,6 +81,10 @@ const palmMuteHits = new WeakMap<PlaybackStrings, Uint8Array>();
 
 function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
+}
+
+function gainForPickStrength(strength = 0) {
+  return 10 ** ((strength * MAX_PICK_GAIN_DB) / 20);
 }
 
 function valueAt(points: Point[], time: number) {
@@ -342,6 +349,7 @@ interface SampleArgs {
   legato?: boolean;
   mutedPick?: boolean;
   palmMuteDepth?: number;
+  pickGain?: number;
 }
 
 function createVoice({
@@ -355,6 +363,7 @@ function createVoice({
   scheduledNodes,
   legato,
   mutedPick,
+  pickGain = 1,
 }: SampleArgs) {
   const buffer = getBuffer(instrument, midi);
   if (!buffer) return;
@@ -386,6 +395,7 @@ function createVoice({
     releaseAt: Infinity,
     stopAt: Infinity,
     sampleGain: 1,
+    pickGain,
     ended: false,
     gainPoints: [{ time: startTime, value: 0 }],
     pitchPoints: [{ time: startTime, value: 0 }],
@@ -619,12 +629,47 @@ function shapePalmTone(
 }
 
 function releasePalmTone(voice: Voice, time: number) {
+  if (!voice.palmTone) return;
   // Damping has already removed energy from these partials. Lifting the hand
   // stops further loss; opening a filter here would resurrect the unmuted
-  // recording's overtones. A fresh pick gets its own unfiltered voice.
+  // recording's overtones. A fresh pick starts a new voice with its own attack.
   holdAt(voice.filter.frequency, voice.filterPoints, time);
-  for (const band of voice.palmTone ?? []) {
+  for (const band of voice.palmTone) {
     holdAt(band.filter.gain, band.points, time);
+  }
+}
+
+function shapePickAttack(
+  voice: Voice,
+  time: number,
+  strength: number,
+  allowPitchGlide: boolean,
+) {
+  const pitchCents = allowPitchGlide && strength > 0.35 ? strength * 3 : 0;
+  if (strength >= 0 && pitchCents === 0) return;
+
+  // Use the analyzed onset so padding in the recording does not use up the
+  // transient. The sample still starts at its original offset.
+  const attackTime = time + getAttackOffset(voice.source.buffer!, true);
+  const settleTime = attackTime + PICK_ATTACK_SETTLE_SECONDS;
+  if (strength < 0) {
+    const cutoff = voice.filter.frequency;
+    const neutral = voice.filterPoints[0]!.value;
+    const softCutoff = Math.min(neutral, 9000);
+    const initial = neutral * (softCutoff / neutral) ** -strength;
+    cutoff.setValueAtTime(initial, time);
+    voice.filterPoints[0]!.value = initial;
+    if (attackTime > time)
+      ramp(cutoff, voice.filterPoints, initial, attackTime);
+    ramp(cutoff, voice.filterPoints, neutral, settleTime);
+  }
+  if (pitchCents > 0) {
+    const detune = voice.source.detune;
+    detune.setValueAtTime(pitchCents, time);
+    voice.pitchPoints[0]!.value = pitchCents;
+    if (attackTime > time)
+      ramp(detune, voice.pitchPoints, pitchCents, attackTime);
+    ramp(detune, voice.pitchPoints, 0, settleTime);
   }
 }
 
@@ -741,6 +786,8 @@ export function playGuitarNote(
     effects: string[];
     transition?: GuitarTransition;
     pluckBaseNote: boolean;
+    pickStrength?: number;
+    singleNote?: boolean;
   },
 ) {
   const { midi, fret, bpm, effects, transition, strings, stringIdx } = args;
@@ -792,6 +839,9 @@ export function playGuitarNote(
       startTime: time,
       legato,
       mutedPick: palmMuted,
+      pickGain: legato
+        ? voice?.pickGain
+        : gainForPickStrength(args.pickStrength),
     });
   }
   if (!voice) return;
@@ -859,9 +909,14 @@ export function playGuitarNote(
   }
   const legatoLevel =
     incomingEffect === "h" ? 0.85 : incomingEffect === "p" ? 0.95 : 0.92;
-  // Each articulation starts from the same musical level. Sample-decay
-  // compensation is absolute, so neither attenuation nor accents compound.
-  const level = 0.9 * (legato ? legatoLevel : 1) * accent * voice.sampleGain;
+  // Keep the original pick's strength through a connected phrase. Legato
+  // compensation and accents are applied to that level without compounding.
+  const level =
+    0.9 *
+    (legato ? legatoLevel : 1) *
+    accent *
+    voice.sampleGain *
+    voice.pickGain;
   const dampedLegato =
     legato && (palmMuted || Boolean(previousDamping) || Boolean(voice.damping));
   if (palmMuted || dampedLegato) {
@@ -939,6 +994,17 @@ export function playGuitarNote(
     shapeEnvelope(voice, time, duration, level, false, legato ? 0.006 : 0.003);
     releasePalmTone(voice, time);
   }
+  if (args.pickStrength !== undefined && !legato && !palmMuted) {
+    const allowPitchGlide =
+      args.singleNote === true &&
+      !transition &&
+      effects.every((effect) => effect === ">" || effect === ".");
+    const strength =
+      allowPitchGlide && accent > 1
+        ? Math.max(0.65, args.pickStrength)
+        : args.pickStrength;
+    shapePickAttack(voice, time, strength, allowPitchGlide);
+  }
   if (continueVibrato) {
     for (const modulator of voice.modulators) {
       if (modulator.releasing || modulator.stopAt <= time) continue;
@@ -1014,9 +1080,11 @@ export function playGuitarPercussion(
     accented: boolean;
     palmMuted: boolean;
     staccato?: boolean;
+    pickStrength?: number;
   },
 ) {
   const time = Math.max(args.audioContext.currentTime, args.startTime);
+  const pickGain = gainForPickStrength(args.pickStrength);
   if (args.kind === "slap") stopGuitarStrings(args.strings, time);
   // Dead-note contact comes from the noise path. Start its recorded string
   // body after the normal pluck so sample padding cannot swallow the decay.
@@ -1024,6 +1092,7 @@ export function playGuitarPercussion(
     ...args,
     startTime: time,
     legato: args.kind === "dead",
+    pickGain,
   });
   if (!voice) return;
   const dead =
@@ -1035,7 +1104,7 @@ export function playGuitarPercussion(
     : args.palmMuted || args.staccato
       ? 0.065
       : 0.13;
-  const level = (dead?.level ?? 0.75) * (args.accented ? 1.22 : 1);
+  const level = (dead?.level ?? 0.75) * (args.accented ? 1.22 : 1) * pickGain;
   const attack = dead?.attack ?? 0.002;
   voice.filter.frequency.setValueAtTime(dead?.sampleLowpass ?? 1100, time);
   if (dead) {
@@ -1078,7 +1147,8 @@ export function playGuitarPercussion(
   const noiseLevel =
     (dead?.noiseLevel ?? 0.09) *
     (args.accented ? 1.22 : 1) *
-    (args.palmMuted ? 0.7 : 1);
+    (args.palmMuted ? 0.7 : 1) *
+    pickGain;
   ramp(noiseGain.gain, noisePoints, noiseLevel, time + attack);
   for (let index = 1; index <= 12; index++) {
     const progress = index / 12;

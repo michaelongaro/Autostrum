@@ -61,6 +61,7 @@ function playQueuedChord({
   chord,
   bpm,
   strum,
+  variationSeed,
   audioEnabled,
   currentlyPlayingStrings,
   audioSystem,
@@ -72,6 +73,7 @@ function playQueuedChord({
   chord: ChordTrainerPreset;
   bpm: number;
   strum: string;
+  variationSeed: number;
   audioEnabled: boolean;
   currentlyPlayingStrings: (
     Soundfont.Player | AudioBufferSourceNode | undefined
@@ -92,6 +94,7 @@ function playQueuedChord({
     tuning: STANDARD_TUNING,
     capo: 0,
     bpm: bpm * 1.4,
+    variationSeed,
     currColumn: ["", ...chord.frets, strum, "quarter", `${bpm * 1.4}`],
     audioContext,
     masterVolumeGainNode,
@@ -407,6 +410,10 @@ function useChordTrainerPlayback({
               chord: targetChord.chord,
               bpm: tempo,
               strum: targetChord.strum,
+              variationSeed: Number.parseInt(
+                targetChord.instanceId.slice(0, 8),
+                16,
+              ),
               audioEnabled,
               currentlyPlayingStrings: currentlyPlayingStringsRef.current,
             });
