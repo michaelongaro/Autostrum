@@ -311,6 +311,8 @@ function phrase(
     capo = 0,
     tuning = [64, 59, 55, 50, 45, 40],
     playbackSpeed = 1,
+    variationSeed,
+    forTuningPreview,
   } = {},
 ) {
   const columns = notes.map((note) => {
@@ -332,6 +334,11 @@ function phrase(
       capo,
       bpm: entry.effectiveBpm,
       targetStartTime: entry.startTime,
+      variationSeed:
+        variationSeed === undefined
+          ? undefined
+          : variationSeed + entry.adjChordIndex,
+      forTuningPreview,
       thirdPrevColumn: entry.thirdPrevColumn,
       secondPrevColumn: entry.secondPrevColumn,
       prevColumn: entry.prevColumn,
@@ -639,7 +646,7 @@ test("Explicit chord spreads preserve attack timing and direction outside slider
     chord[6] = "3";
     chord[10] = String(spread);
     const startTime = 0.2;
-    phrase(env, [chord], { startTime });
+    phrase(env, [chord], { startTime, variationSeed: 10 });
     const direction = chordEffects.startsWith("v") ? [5, 2, 0] : [0, 2, 5];
     const samples = sampleNodes(env);
     assert.deepEqual(
@@ -650,6 +657,79 @@ test("Explicit chord spreads preserve attack timing and direction outside slider
       samples.map((node) => node.startedAt),
       [startTime, startTime + spread / 2, startTime + spread],
     );
+  }
+});
+
+test("Pick strength is repeatable and only changes the attack and a bounded gain", () => {
+  const play = (options) => {
+    const env = setup();
+    phrase(env, ["5", "5", "5~", "5h", "7"], options);
+    return sampleNodes(env);
+  };
+  const snapshot = (samples) =>
+    samples.map((sample) => {
+      const [filter] = sample.connections;
+      const [gain] = filter.connections;
+      return {
+        pitch: sample.detune.events,
+        cutoff: filter.frequency.events,
+        peak: Math.max(...gain.gain.events.map((event) => event.value)),
+      };
+    });
+  const picks = snapshot(play({ variationSeed: 10 }));
+  assert.deepEqual(snapshot(play({ variationSeed: 10 })), picks);
+  const [hard, soft, vibrato, hammer] = picks;
+  assert.ok(hard.peak > 0.9 && hard.peak <= 0.9 * 10 ** (0.5 / 20));
+  assert.ok(soft.peak < 0.9 && soft.peak >= 0.9 * 10 ** (-0.5 / 20));
+  assert.ok(hard.pitch[0].value > 0 && hard.pitch[0].value <= 3);
+  assert.equal(hard.pitch.at(-1).value, 0);
+  assert.ok(soft.cutoff[0].value < 21600);
+  assert.equal(soft.cutoff.at(-1).value, 21600);
+  assert.deepEqual(soft.pitch, []);
+  assert.deepEqual(vibrato.pitch, []);
+  assert.ok(hammer.pitch.every(({ value }) => value >= 0 && value <= 200));
+  const tuning = snapshot(play({ variationSeed: 10, forTuningPreview: true }));
+  assert.deepEqual(tuning, snapshot(play({})));
+});
+
+test("Automatic strums vary only interior attacks and retain stroke direction", () => {
+  for (const chordEffects of ["v", "^", "^~"]) {
+    const chord = column("5", { chordEffects });
+    chord.splice(2, 5, "4", "4", "3", "2", "3");
+    for (const bpm of [120, 395, 400]) {
+      const env = setup();
+      const control = setup();
+      phrase(control, [chord], { bpm });
+      phrase(env, [chord], { bpm, variationSeed: 12 });
+      const orderedStrings =
+        chordEffects === "v" ? [...env.strings].reverse() : env.strings;
+      const samples = sampleNodes(env);
+      assert.deepEqual(samples, orderedStrings);
+      assert.ok(samples.every((sample) => sample.detune.events.length === 0));
+      const peaks = samples.map((sample) =>
+        Math.max(
+          ...sample.connections[0].connections[0].gain.events.map(
+            ({ value }) => value,
+          ),
+        ),
+      );
+      assert.ok(peaks.every((level) => level > 0.9));
+      assert.ok(new Set(peaks).size > 1);
+      const times = samples.map((sample) => sample.startedAt);
+      const fixedTimes = sampleNodes(control).map((sample) => sample.startedAt);
+      const delta = times.map((when, index) =>
+        Math.abs(when - fixedTimes[index]),
+      );
+      assert.equal(delta[0], 0);
+      assert.equal(delta.at(-1), 0);
+      assert.ok(
+        delta.some((offset) => offset > 0) === fixedTimes[1] > fixedTimes[0],
+      );
+      assert.ok(delta.every((offset) => offset <= 0.002001));
+      assert.ok(
+        times.every((when, index) => index === 0 || when >= times[index - 1]),
+      );
+    }
   }
 });
 

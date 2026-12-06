@@ -139,6 +139,7 @@ async function render(
     sampleRate = 48000,
     isolateString = false,
     useColumnRhythm = false,
+    variationSeed,
   } = {},
 ) {
   const context = new OfflineAudioContext(
@@ -206,6 +207,8 @@ async function render(
       capo,
       bpm: effectiveBpm,
       targetStartTime: nextStart,
+      variationSeed:
+        variationSeed === undefined ? undefined : variationSeed + index,
       thirdPrevColumn: columns[index - 3],
       secondPrevColumn: columns[index - 2],
       prevColumn: columns[index - 1],
@@ -1092,6 +1095,45 @@ export async function runAudioChecks() {
       const pause = await render(instrument, ["5~", "7~", "9"], {
         pauseAt: 0.4,
       });
+      const strum = (direction) => [
+        "",
+        "0",
+        "0",
+        "1",
+        "2",
+        "2",
+        "0",
+        direction,
+      ];
+      const phrase = ["5", "5", strum("v>"), strum("^>")];
+      const options = { bpm: 240 };
+      const plain = await render(instrument, phrase, options);
+      const varied = await render(instrument, phrase, {
+        ...options,
+        variationSeed: 10,
+      });
+      const hardPickDb =
+        20 *
+        Math.log10(rms(varied.buffer, 0.3, 0.4) / rms(plain.buffer, 0.3, 0.4));
+      const softPickDb =
+        20 *
+        Math.log10(
+          rms(varied.buffer, 0.55, 0.65) / rms(plain.buffer, 0.55, 0.65),
+        );
+      const settledPitchDifference =
+        centsFromExpected(varied.buffer, 0.33, 440) -
+        centsFromExpected(plain.buffer, 0.33, 440);
+      assert(
+        hardPickDb > 0.15 &&
+          hardPickDb < 0.55 &&
+          softPickDb < -0.15 &&
+          softPickDb > -0.55,
+        "Unexpected pick gain in dB (" + hardPickDb + ", " + softPickDb + ")",
+      );
+      assert(
+        Math.abs(settledPitchDifference) < 1,
+        "Picked note stays detuned after settling",
+      );
       const beforeStart = rms(vibrato.buffer, 0, 0.19);
       const dryRms = rms(dry.buffer, 0.25, 0.35);
       const accentRatio = rms(accent.buffer, 0.25, 0.35) / dryRms;
@@ -1185,9 +1227,10 @@ export async function runAudioChecks() {
             bendRelease,
             vibrato,
             percussion,
+            varied,
           ].map((result) => peak(result.buffer)),
         ).toFixed(3),
-        checks: 11 + legatoLevels.length,
+        checks: 13 + legatoLevels.length,
       });
       if (name === "acoustic_guitar_steel" && format === "ogg") {
         Object.assign(audition, {

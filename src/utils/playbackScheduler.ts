@@ -197,6 +197,7 @@ export interface RunPlaybackSchedulerArgs {
   compiledChords: string[][];
   adjChordCount: number;
   startChordIndex: number;
+  startLoopIndex?: number;
   playbackStartTime: number;
   playbackSpeed: number;
   loopDelayChordCount?: number;
@@ -230,6 +231,7 @@ export async function runPlaybackScheduler({
   compiledChords,
   adjChordCount,
   startChordIndex,
+  startLoopIndex = 0,
   playbackStartTime,
   playbackSpeed,
   loopDelayChordCount = 0,
@@ -428,6 +430,7 @@ export async function runPlaybackScheduler({
             capo,
             bpm: entry.effectiveBpm,
             targetStartTime: entry.startTime,
+            variationSeed: startLoopIndex + entry.adjChordIndex,
             thirdPrevColumn: entry.thirdPrevColumn,
             secondPrevColumn: entry.secondPrevColumn,
             prevColumn: entry.prevColumn,

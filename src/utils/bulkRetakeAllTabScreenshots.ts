@@ -59,7 +59,7 @@ const s3 = new S3Client({
 
 async function screenshotAndUpload(
   browser: Browser,
-  tab: { id: number; title: string; updatedAt: Date },
+  tab: { id: number; updatedAt: Date },
 ) {
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 },
@@ -79,25 +79,24 @@ async function screenshotAndUpload(
         },
       ]);
     }
-    // Capturing a tab must not count as a visitor viewing it.
-    await context.route("**/api/trpc/tab.processPageView**", (route) =>
-      route.abort(),
-    );
-    // Related cards are outside the capture. Don't load their saved images.
-    await context.route("**/api/getTabScreenshot**", (route) => route.abort());
     const page = await context.newPage();
-    const url = new URL(
-      `/tab/${tab.id}/${encodeURIComponent(tab.title)}`,
-      baseURL,
-    );
-    url.searchParams.set("screenshot", "true");
-    url.searchParams.set("screenshotRenderer", "gradient-map");
-    await page.goto(url.href, { waitUntil: "networkidle", timeout: 120_000 });
-    await page.locator("#tabPreviewScreenshotLight").waitFor();
-    const preview = page.locator("#tabPreviewScreenshotLight");
+    const url = new URL(`/screenshot-preview/${tab.id}`, baseURL);
+    const response = await page.goto(url.href, {
+      waitUntil: "domcontentloaded",
+    });
+    if (!response?.ok()) {
+      throw new Error(
+        `Could not load screenshot preview (status ${response?.status() ?? "unavailable"})`,
+      );
+    }
+    const previews = {
+      light: page.locator("#tabPreviewScreenshotLight"),
+      dark: page.locator("#tabPreviewScreenshotDark"),
+    };
+    await Promise.all([previews.light.waitFor(), previews.dark.waitFor()]);
     const [renderedId, renderedVersion] = await Promise.all([
-      preview.getAttribute("data-tab-id"),
-      preview.getAttribute("data-tab-version"),
+      previews.light.getAttribute("data-tab-id"),
+      previews.light.getAttribute("data-tab-version"),
     ]);
     if (
       renderedId !== String(tab.id) ||
@@ -108,25 +107,16 @@ async function screenshotAndUpload(
     await page.addStyleTag({
       content: "nextjs-portal { display: none !important; }",
     });
-    await page.evaluate(async () => {
-      await document.fonts.ready;
-      for (const id of ["desktopHeader", "stickyBottomControls"]) {
-        const element = document.getElementById(id);
-        if (element) element.style.display = "none";
-      }
-    });
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
 
     const captures: { light?: Buffer; dark?: Buffer } = {};
     const assets: TabScreenshotAsset[] = [];
     if (!values["masks-only"]) {
       for (const theme of ["light", "dark"] as const) {
-        const image = await page
-          .locator(
-            theme === "light"
-              ? "#tabPreviewScreenshotLight"
-              : "#tabPreviewScreenshotDark",
-          )
-          .screenshot({ type: "png", animations: "disabled" });
+        const image = await previews[theme].screenshot({
+          type: "png",
+          animations: "disabled",
+        });
         captures[theme] = image;
         const body = await sharp(image)
           .resize({ width: 1200 })
@@ -192,7 +182,7 @@ async function main() {
   try {
     const tabs = await prisma.tab.findMany({
       where: tabId === undefined ? undefined : { id: tabId },
-      select: { id: true, title: true, updatedAt: true },
+      select: { id: true, updatedAt: true },
       orderBy: { id: "asc" },
     });
     if (!tabs.length) throw new Error("No matching tabs found");
