@@ -42,6 +42,7 @@ import useAutoscrollToCurrentChord from "~/hooks/useAutoscrollToCurrentChord";
 import useGetLocalStorageValues from "~/hooks/useGetLocalStorageValues";
 import useViewportWidthBreakpoint from "~/hooks/useViewportWidthBreakpoint";
 import { useTabStoreShallow } from "~/stores/TabStore";
+import { cn } from "~/utils/cn";
 import formatSecondsToMinutes from "~/utils/formatSecondsToMinutes";
 import scrollChordIntoView, {
   isLargeViewport,
@@ -870,7 +871,11 @@ function AudioControlsFrame({
           initial={false}
           animate={{ y: minimized ? offscreenY : visibleY }}
           transition={transition}
-          className={`relative w-full overflow-hidden rounded-xl bg-panel text-panel-foreground shadow-md ${minimized ? "pointer-events-none" : "pointer-events-auto"}`}
+          className={cn(
+            "relative w-full overflow-hidden rounded-xl bg-panel text-panel-foreground shadow-md",
+            "[html[data-theme=light]_&]:ring-1 [html[data-theme=light]_&]:ring-border",
+            minimized ? "pointer-events-none" : "pointer-events-auto",
+          )}
         >
           {children}
         </motion.div>
@@ -892,7 +897,11 @@ function AudioControlsFrame({
             transitionEnd: { visibility: minimized ? "visible" : "hidden" },
           }}
           transition={transition}
-          className={`baseFlex w-16 rounded-t-xl bg-panel text-panel-foreground shadow-xl ${minimized ? "pointer-events-auto" : "pointer-events-none"}`}
+          className={cn(
+            "baseFlex w-16 rounded-t-xl bg-panel text-panel-foreground shadow-xl",
+            "[html[data-theme=light]_&]:ring-1 [html[data-theme=light]_&]:ring-border",
+            minimized ? "pointer-events-auto" : "pointer-events-none",
+          )}
         >
           <Button
             variant="ghost"
