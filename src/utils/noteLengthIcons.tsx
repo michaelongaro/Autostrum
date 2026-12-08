@@ -24,6 +24,8 @@ function getDynamicNoteLengthIcon({
   type IconRenderer = (props: SVGProps<SVGSVGElement>) => ReactElement;
 
   let Icon: IconRenderer | undefined;
+  // Short rest glyphs end before the right edge of their SVG viewport.
+  let dotAnchor = "100%";
 
   if (isARestNote) {
     if (noteLength.includes("whole")) {
@@ -32,10 +34,13 @@ function getDynamicNoteLengthIcon({
       Icon = HalfRest;
     } else if (noteLength.includes("quarter")) {
       Icon = QuarterRest;
+      dotAnchor = "66%";
     } else if (noteLength.includes("eighth")) {
       Icon = EighthRest;
+      dotAnchor = "70%";
     } else if (noteLength.includes("sixteenth")) {
       Icon = SixteenthRest;
+      dotAnchor = "70%";
     }
   } else if (noteLength.includes("whole")) {
     Icon = WholeNote;
@@ -62,8 +67,9 @@ function getDynamicNoteLengthIcon({
     ? Array.from({ length: dotCount }, (_, index) => (
         <span
           key={`note-dot-${index}`}
-          className="absolute left-full top-1 rounded-full bg-current"
+          className="absolute top-1 rounded-full bg-current"
           style={{
+            left: dotAnchor,
             width: "3px",
             height: "3px",
             marginLeft: `${4 + index * 6}px`,
