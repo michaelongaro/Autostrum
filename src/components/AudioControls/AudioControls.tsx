@@ -861,10 +861,9 @@ function AudioControlsFrame({
       style={{ bottom: AUDIO_CONTROLS_BOTTOM_OFFSET }}
       className="baseFlex pointer-events-none sticky z-30 w-[95vw] max-w-[500px] lg:max-w-[825px] xl:w-10/12"
     >
-      <div
-        className="w-full overflow-clip"
-        style={{ overflowClipMargin: "1.5rem" }}
-      >
+      {/* Padding gives the rings and shadows room inside the animation clips.
+          Matching negative margins keep both controls in place. */}
+      <div className="-m-6 box-content w-full overflow-clip p-6">
         <motion.div
           inert={minimized}
           aria-hidden={minimized}
@@ -881,11 +880,8 @@ function AudioControlsFrame({
         </motion.div>
       </div>
       <div
-        className="absolute w-16 overflow-clip"
-        style={{
-          bottom: `calc(-1 * ${AUDIO_CONTROLS_BOTTOM_OFFSET})`,
-          overflowClipMargin: "1.5rem",
-        }}
+        className="absolute -m-6 box-content w-16 overflow-clip p-6"
+        style={{ bottom: `calc(-1 * ${AUDIO_CONTROLS_BOTTOM_OFFSET})` }}
       >
         <motion.div
           inert={!minimized}
