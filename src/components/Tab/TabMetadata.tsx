@@ -576,7 +576,7 @@ function TabMetadata({ setIsPublishingOrUpdating, importTab }: TabMetadata) {
     <>
       {editing && (
         <div className="baseVertFlex w-full gap-2">
-          <div className="flex w-full flex-wrap-reverse items-center justify-end gap-2 px-2 py-4 @container sm:gap-3 sm:px-4">
+          <div className="baseFlex w-full flex-wrap-reverse !justify-end gap-2 p-4 sm:gap-3">
             {!asPath.includes("create") && (
               <DropdownMenu modal={true}>
                 <DropdownMenuTrigger
@@ -617,99 +617,98 @@ function TabMetadata({ setIsPublishingOrUpdating, importTab }: TabMetadata) {
               </DropdownMenu>
             )}
 
-            {/* Below 300px of usable width, Import can wrap beside the menu. */}
-            <div className="contents min-w-0 flex-wrap-reverse items-center justify-end gap-x-1 gap-y-2 @[18.75rem]:flex sm:gap-3">
+            <div className="flex shrink-0">
               <GuitarProImport importTab={importTab} />
+            </div>
 
-              <div className="flex shrink-0 items-center gap-1 sm:gap-3">
-                <Button
-                  variant={"secondary"}
-                  onClick={handlePreview}
-                  className="baseFlex gap-1.5 px-2 sm:gap-2 sm:px-3 md:px-4"
-                >
-                  <FaEye className="h-4 w-4" />
-                  Preview
-                </Button>
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+              <Button
+                variant={"secondary"}
+                onClick={handlePreview}
+                className="baseFlex gap-2"
+              >
+                <FaEye className="h-4 w-4" />
+                Preview
+              </Button>
 
-                <Popover
-                  open={publishPopoverStatus.includes("show")}
-                  onOpenChange={(open) => {
-                    if (open === false) {
-                      setPublishPopoverStatus("hidden");
+              <Popover
+                open={publishPopoverStatus.includes("show")}
+                onOpenChange={(open) => {
+                  if (open === false) {
+                    setPublishPopoverStatus("hidden");
 
-                      if (publishErrorOccurred) {
-                        setPublishErrorOccurred(false);
+                    if (publishErrorOccurred) {
+                      setPublishErrorOccurred(false);
+                    }
+                  }
+                }}
+              >
+                <PopoverTrigger
+                  render={
+                    <Button
+                      disabled={
+                        audioMetadata.playing || // helps with performance when playing audio (while editing)
+                        isLoadingARoute ||
+                        isPublishing ||
+                        isUpdating ||
+                        isDeleting ||
+                        (asPath.includes("create") &&
+                          saveButtonText !== "Publish") ||
+                        (asPath.includes("edit") && saveButtonText !== "Save")
                       }
-                    }
-                  }}
-                >
-                  <PopoverTrigger
-                    render={
-                      <Button
-                        disabled={
-                          audioMetadata.playing || // helps with performance when playing audio (while editing)
-                          isLoadingARoute ||
-                          isPublishing ||
-                          isUpdating ||
-                          isDeleting ||
-                          (asPath.includes("create") &&
-                            saveButtonText !== "Publish") ||
-                          (asPath.includes("edit") && saveButtonText !== "Save")
-                        }
-                        onClick={() => void handleSave()}
-                        className="baseFlex overflow-hidden px-2 sm:px-3 md:px-4"
-                      >
-                        <AnimatePresence mode={"wait"} initial={false}>
-                          <motion.div
-                            key={saveButtonText}
-                            initial={{ opacity: 0, y: -20 }}
-                            animate={{ opacity: 1, y: 0 }}
-                            exit={{ opacity: 0, y: 20 }}
-                            transition={{
-                              duration: 0.25,
-                            }}
-                            className="baseFlex w-[100px] gap-2 overflow-hidden"
-                          >
-                            {saveButtonText}
+                      onClick={() => void handleSave()}
+                      className="baseFlex overflow-hidden"
+                    >
+                      <AnimatePresence mode={"wait"} initial={false}>
+                        <motion.div
+                          key={saveButtonText}
+                          initial={{ opacity: 0, y: -20 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: 20 }}
+                          transition={{
+                            duration: 0.25,
+                          }}
+                          className="baseFlex w-[100px] gap-2 overflow-hidden"
+                        >
+                          {saveButtonText}
 
-                            {(saveButtonText === "Publishing" ||
-                              saveButtonText === "Saving") && (
-                              <Spinner className="size-4" />
-                            )}
+                          {(saveButtonText === "Publishing" ||
+                            saveButtonText === "Saving") && (
+                            <Spinner className="size-4" />
+                          )}
 
-                            {saveButtonText === "" && (
-                              <svg
-                                fill="none"
-                                viewBox="0 0 24 24"
-                                stroke="currentColor"
-                                strokeWidth={2}
-                                className="size-5"
-                              >
-                                <motion.path
-                                  initial={{ pathLength: 0 }}
-                                  animate={{ pathLength: 1 }}
-                                  transition={{
-                                    delay: 0.2,
-                                    type: "tween",
-                                    ease: "easeOut",
-                                    duration: 0.3,
-                                  }}
-                                  strokeLinecap="round"
-                                  strokeLinejoin="round"
-                                  d="M5 13l4 4L19 7"
-                                />
-                              </svg>
-                            )}
-                          </motion.div>
-                        </AnimatePresence>
-                      </Button>
-                    }
-                  />
-                  <PopoverContent className="w-full p-0">
-                    {renderSavePopoverContent(popoverContentIsForSave)}
-                  </PopoverContent>
-                </Popover>
-              </div>
+                          {saveButtonText === "" && (
+                            <svg
+                              fill="none"
+                              viewBox="0 0 24 24"
+                              stroke="currentColor"
+                              strokeWidth={2}
+                              className="size-5"
+                            >
+                              <motion.path
+                                initial={{ pathLength: 0 }}
+                                animate={{ pathLength: 1 }}
+                                transition={{
+                                  delay: 0.2,
+                                  type: "tween",
+                                  ease: "easeOut",
+                                  duration: 0.3,
+                                }}
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                                d="M5 13l4 4L19 7"
+                              />
+                            </svg>
+                          )}
+                        </motion.div>
+                      </AnimatePresence>
+                    </Button>
+                  }
+                />
+                <PopoverContent className="w-full p-0">
+                  {renderSavePopoverContent(popoverContentIsForSave)}
+                </PopoverContent>
+              </Popover>
             </div>
           </div>
 

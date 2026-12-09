@@ -265,7 +265,7 @@ export default function GuitarProImport({
           render={
             <Button
               variant="secondary"
-              className="shrink-0 gap-1.5 px-2 sm:gap-2 sm:px-3 md:px-4 [&_svg]:size-4"
+              className="shrink-0 gap-2 [&_svg]:size-4"
             />
           }
         >
