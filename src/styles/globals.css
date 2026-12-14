@@ -175,6 +175,14 @@ html:not([data-color]) .headerLogoLayer[data-logo-color="maple"] {
   }
 }
 
+@supports (scrollbar-gutter: stable) {
+  /* The root already reserves the scrollbar gutter. Clerk's scroll lock adds
+     inline padding until cleanup, even after its modal unmounts. */
+  body[style*="overflow: hidden"] {
+    padding-inline: 0 !important;
+  }
+}
+
 html.disablePullToRefresh {
   overscroll-behavior: none;
 }

@@ -33,7 +33,7 @@ function Home() {
             <Button
               role="link"
               variant="link"
-              className="!h-auto !px-0 text-foreground"
+              className="!h-auto !p-0 text-foreground"
               nativeButton={false}
               render={
                 <Link prefetch={false} href="/search/filters">
