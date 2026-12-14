@@ -121,7 +121,7 @@ function MobileExtraTabMetadata() {
               },
             },
           }}
-          className="baseFlex min-w-0 max-w-[90%] flex-1"
+          className={`baseFlex min-w-0 flex-1 ${hasAnyOverflow ? "max-w-[90%]" : "max-w-full"}`}
         >
           <CarouselContent className="pl-3">
             <CarouselItem className="baseFlex basis-auto">
@@ -210,25 +210,27 @@ function MobileExtraTabMetadata() {
           </CarouselContent>
         </Carousel>
 
-        <Button
-          variant={"text"}
-          size="sm"
-          aria-label={
-            hasOverflow && tabContentExpanded
-              ? "Collapse extra tab metadata"
-              : "Expand extra tab metadata"
-          }
-          aria-expanded={hasOverflow && tabContentExpanded}
-          onClick={() => setTabContentExpanded((prev) => !prev)}
-          disabled={!hasOverflow}
-          className={`baseFlex mr-[9px] shrink-0 !p-0 md:h-10 ${hasAnyOverflow ? "" : "invisible"}`}
-        >
-          <ChevronDown
-            className={`size-[18px] transition-transform motion-reduce:transition-none ${
-              hasOverflow && tabContentExpanded ? "rotate-180" : ""
-            }`}
-          />
-        </Button>
+        {hasAnyOverflow && (
+          <Button
+            variant={"text"}
+            size="sm"
+            aria-label={
+              hasOverflow && tabContentExpanded
+                ? "Collapse extra tab metadata"
+                : "Expand extra tab metadata"
+            }
+            aria-expanded={hasOverflow && tabContentExpanded}
+            onClick={() => setTabContentExpanded((prev) => !prev)}
+            disabled={!hasOverflow}
+            className="baseFlex mr-[9px] shrink-0 !p-0 md:h-10"
+          >
+            <ChevronDown
+              className={`size-[18px] transition-transform motion-reduce:transition-none ${
+                hasOverflow && tabContentExpanded ? "rotate-180" : ""
+              }`}
+            />
+          </Button>
+        )}
       </div>
 
       {/* tab content */}
