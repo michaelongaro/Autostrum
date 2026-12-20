@@ -52,6 +52,7 @@ function getTabScreenshotCacheKey(
 
 interface GridTabCard {
   active?: boolean;
+  animateOnMount?: boolean;
   minimalTab: MinimalTabRepresentation;
   currentUser: UserMetadata | null | undefined;
   color: COLORS;
@@ -94,7 +95,6 @@ export function GridTabCardContent({
   pathname: string;
   username?: string | string[];
   screenshotRenderer?: string | string[];
-  animateOnMount?: boolean;
 }) {
   const isAboveExtraSmallViewportWidth = useViewportWidthBreakpoint(450);
   const screenshotFilterId = `tab-screenshot-${useId()}`;
@@ -535,7 +535,12 @@ export function GridTabCardContent({
                 />
               </>
             )}
-            {formatDate(minimalTab.createdAt)}
+            <time
+              dateTime={new Date(minimalTab.createdAt).toISOString()}
+              suppressHydrationWarning
+            >
+              {formatDate(minimalTab.createdAt)}
+            </time>
           </div>
         </div>
       </div>

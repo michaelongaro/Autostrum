@@ -1,3 +1,5 @@
+import { genreColors } from "~/utils/genreColors";
+import { routeUrl } from "~/utils/routeUrl";
 import { SITE_URL } from "~/utils/seo";
 
 export const dynamic = "force-dynamic";
@@ -39,13 +41,12 @@ const staticPages: StaticPage[] = [
 
 function buildUrlEntry(
   loc: string,
-  lastmod: string,
+  lastmod: string | undefined,
   priority: string,
   changefreq: string,
 ): string {
   return `  <url>
-    <loc>${escapeXml(loc)}</loc>
-    <lastmod>${lastmod}</lastmod>
+    <loc>${escapeXml(loc)}</loc>${lastmod ? `\n    <lastmod>${lastmod}</lastmod>` : ""}
     <changefreq>${changefreq}</changefreq>
     <priority>${priority}</priority>
   </url>`;
@@ -60,6 +61,8 @@ export async function GET() {
         select: {
           id: true,
           title: true,
+          genre: true,
+          artistId: true,
           updatedAt: true,
         },
         orderBy: { id: "asc" },
@@ -73,13 +76,29 @@ export async function GET() {
       }),
     ]);
 
-    const today = formatDate(new Date());
+    const genres = new Set(tabs.map((tab) => tab.genre));
+    const artistIds = new Set(tabs.map((tab) => tab.artistId));
+    const listingEntries = tabs.length
+      ? [
+          undefined,
+          ...Array.from(genreColors.keys()).filter((genre) =>
+            genres.has(genre),
+          ),
+        ].map((genre) =>
+          buildUrlEntry(
+            SITE_URL + routeUrl("/search/filters", { genre }),
+            undefined,
+            "0.7",
+            "daily",
+          ),
+        )
+      : [];
 
     // Build static page entries
     const staticEntries = staticPages.map((page) =>
       buildUrlEntry(
         `${SITE_URL}${page.path}`,
-        today,
+        undefined,
         page.priority,
         page.changefreq,
       ),
@@ -97,17 +116,22 @@ export async function GET() {
 
     // Build artist entries
     const artistEntries = artists
-      .filter((artist) => artist.name)
+      .filter((artist) => artist.name && artistIds.has(artist.id))
       .map((artist) =>
         buildUrlEntry(
           `${SITE_URL}/artist/${encodeURIComponent(artist.name)}/${artist.id}/filters`,
-          today,
+          undefined,
           "0.7",
           "weekly",
         ),
       );
 
-    const allEntries = [...staticEntries, ...tabEntries, ...artistEntries];
+    const allEntries = [
+      ...staticEntries,
+      ...listingEntries,
+      ...tabEntries,
+      ...artistEntries,
+    ];
 
     if (allEntries.length > MAX_URLS_PER_SITEMAP) {
       // If the site grows beyond 50,000 URLs, serve a sitemap index instead.

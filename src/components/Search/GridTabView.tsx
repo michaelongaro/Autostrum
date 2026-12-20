@@ -94,6 +94,7 @@ function GridTabView({
                   <GridTabCard
                     key={tab.id}
                     active={active}
+                    animateOnMount={pageIndex > 0}
                     minimalTab={tab}
                     eagerScreenshot={active && pageIndex === 0 && index < 9}
                     currentUser={currentUser}

@@ -1,6 +1,15 @@
-export async function getExploreData() {
-  const { prisma } = await import("~/server/db");
+import { prisma } from "./db";
+import { getMostRecentAndPopularTabs, tabCardSelect } from "./publicTabs";
 
+export async function getExploreData() {
+  const [weeklyFeaturedUsers, tabs] = await Promise.all([
+    getWeeklyFeaturedUsers(),
+    getMostRecentAndPopularTabs(),
+  ]);
+  return { weeklyFeaturedUsers, tabs };
+}
+
+async function getWeeklyFeaturedUsers() {
   // get the five weekly featured users' userIds
   const featuredUserIds = await prisma.weeklyFeaturedUser.findMany({
     orderBy: { id: "asc" },
@@ -35,24 +44,7 @@ export async function getExploreData() {
         in: featuredUserPinnedTabIds.map((id) => id),
       },
     },
-    select: {
-      id: true,
-      title: true,
-      genre: true,
-      createdAt: true,
-      updatedAt: true,
-      difficulty: true,
-      averageRating: true,
-      ratingsCount: true,
-      artist: {
-        select: {
-          id: true,
-          name: true,
-          isVerified: true,
-        },
-      },
-      // do not need "createdBy" since we already have the user's full data
-    },
+    select: tabCardSelect,
   });
 
   // combine the user data with their pinned tabs
@@ -71,5 +63,5 @@ export async function getExploreData() {
     };
   });
 
-  return { weeklyFeaturedUsers };
+  return weeklyFeaturedUsers;
 }

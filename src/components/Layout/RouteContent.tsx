@@ -23,6 +23,17 @@ export default function RouteContent({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const isPublicTab =
     /^\/tab\/\d+\/[^/]+$/.test(pathname) && !pathname.endsWith("/edit");
+  const renderInPlace =
+    isPublicTab ||
+    pathname === "/" ||
+    pathname === "/create" ||
+    pathname === "/explore" ||
+    pathname === "/tuner" ||
+    pathname === "/tools" ||
+    pathname.startsWith("/tools/") ||
+    pathname.startsWith("/search/") ||
+    pathname.startsWith("/artist/") ||
+    pathname.startsWith("/user/");
   const content = (
     <>
       {/* Run the reset as a preceding sibling, before page hydration effects. */}
@@ -33,8 +44,8 @@ export default function RouteContent({ children }: { children: ReactNode }) {
 
   return (
     <ClientErrorBoundary resetKey={pathname}>
-      {/* Render the public song content in place before JavaScript runs. */}
-      {isPublicTab ? content : <Suspense fallback={null}>{content}</Suspense>}
+      {/* A streamed Suspense fallback hides these pages until JavaScript runs. */}
+      {renderInPlace ? content : <Suspense fallback={null}>{content}</Suspense>}
     </ClientErrorBoundary>
   );
 }

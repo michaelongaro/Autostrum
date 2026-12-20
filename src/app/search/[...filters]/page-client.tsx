@@ -4,11 +4,19 @@ import { motion } from "framer-motion";
 import SearchResults from "~/components/Search/SearchResults";
 import styles from "~/components/Search/SearchResults.module.css";
 
-function FilteredQueryExplore() {
+import type { PublicTabs } from "~/server/publicTabs";
+
+function FilteredQueryExplore({
+  genre,
+  initialTabs,
+}: {
+  genre?: string;
+  initialTabs?: PublicTabs;
+}) {
   return (
     <motion.div
       key={"search"}
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.5 }}
@@ -17,11 +25,11 @@ function FilteredQueryExplore() {
       <div className="baseVertFlex w-full gap-4">
         <div className="baseFlex w-full !justify-between gap-4 px-4 md:px-0">
           <h1 className="text-3xl font-semibold tracking-tight text-foreground md:text-4xl">
-            Search
+            {genre ? `${genre} Guitar Tabs` : "Search"}
           </h1>
         </div>
 
-        <SearchResults />
+        <SearchResults initialTabs={initialTabs} />
       </div>
     </motion.div>
   );

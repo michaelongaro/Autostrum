@@ -12,8 +12,7 @@ import { IoFlash, IoStatsChart } from "react-icons/io5";
 import superjson from "superjson";
 import GenreCards from "~/components/Explore/GenreCards";
 import WeeklyFeaturedUsers from "~/components/Explore/WeeklyFeaturedUsers";
-import GridTabCard from "~/components/Search/GridTabCard";
-import TabCardSkeleton from "~/components/Search/TabCardSkeleton";
+import { GridTabCardContent } from "~/components/Search/GridTabCard";
 import { Button } from "~/components/ui/button";
 import {
   Carousel,
@@ -21,20 +20,12 @@ import {
   CarouselItem,
 } from "~/components/ui/carousel";
 import { Separator } from "~/components/ui/separator";
-import { type User } from "~/generated/browser";
-import type { MinimalTabRepresentation } from "~/server/api/routers/search";
+import type { getExploreData } from "~/server/explorePage";
 import { api } from "~/utils/api";
 
-const LENGTH_FIFTEEN_ARRAY = Array.from({ length: 15 }, (_, i) => i + 1);
-
-interface Explore {
-  weeklyFeaturedUsers: (User & {
-    pinnedTab: MinimalTabRepresentation | null;
-  })[];
-}
-
 function Explore({ json }: { json: string }) {
-  const { weeklyFeaturedUsers } = superjson.parse<Explore>(json);
+  const { weeklyFeaturedUsers, tabs } =
+    superjson.parse<Awaited<ReturnType<typeof getExploreData>>>(json);
 
   const { userId } = useAuth();
 
@@ -48,12 +39,14 @@ function Explore({ json }: { json: string }) {
   });
 
   const { data: mostRecentAndPopularTabs } =
-    api.search.getMostRecentAndPopularTabs.useQuery();
+    api.search.getMostRecentAndPopularTabs.useQuery(undefined, {
+      initialData: tabs,
+    });
 
   return (
     <motion.div
       key={"explore"}
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.5 }}
@@ -130,23 +123,19 @@ function Explore({ json }: { json: string }) {
               className="w-full"
             >
               <CarouselContent className="mr-4 items-start justify-start pb-1 md:mr-8">
-                {LENGTH_FIFTEEN_ARRAY.map((_, index) => (
+                {mostRecentAndPopularTabs.mostRecentTabs.map((tab) => (
                   <CarouselItem
-                    key={index}
+                    key={tab.id}
                     className="basis-auto first:ml-4 md:first:ml-8"
                   >
-                    {mostRecentAndPopularTabs?.mostRecentTabs ? (
-                      <GridTabCard
-                        minimalTab={
-                          mostRecentAndPopularTabs.mostRecentTabs[index]!
-                        }
-                        currentUser={currentUser}
-                        color={color}
-                        theme={theme}
-                      />
-                    ) : (
-                      <TabCardSkeleton uniqueKey={`mostRecentTabs-${index}`} />
-                    )}
+                    <GridTabCardContent
+                      pathname="/explore"
+                      minimalTab={tab}
+                      animateOnMount={false}
+                      currentUser={currentUser}
+                      color={color}
+                      theme={theme}
+                    />
                   </CarouselItem>
                 ))}
               </CarouselContent>
@@ -190,23 +179,19 @@ function Explore({ json }: { json: string }) {
               className="w-full"
             >
               <CarouselContent className="mr-4 items-start justify-start pb-1 md:mr-8">
-                {LENGTH_FIFTEEN_ARRAY.map((_, index) => (
+                {mostRecentAndPopularTabs.mostPopularTabs.map((tab) => (
                   <CarouselItem
-                    key={index}
+                    key={tab.id}
                     className="basis-auto first:ml-4 md:first:ml-8"
                   >
-                    {mostRecentAndPopularTabs?.mostPopularTabs ? (
-                      <GridTabCard
-                        minimalTab={
-                          mostRecentAndPopularTabs.mostPopularTabs[index]!
-                        }
-                        currentUser={currentUser}
-                        color={color}
-                        theme={theme}
-                      />
-                    ) : (
-                      <TabCardSkeleton uniqueKey={`mostPopularTabs-${index}`} />
-                    )}
+                    <GridTabCardContent
+                      pathname="/explore"
+                      minimalTab={tab}
+                      animateOnMount={false}
+                      currentUser={currentUser}
+                      color={color}
+                      theme={theme}
+                    />
                   </CarouselItem>
                 ))}
               </CarouselContent>

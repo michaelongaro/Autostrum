@@ -6,7 +6,7 @@ import { useRouteLocation } from "~/hooks/useRouteLocation";
 import { useAppPreferencesStore } from "~/stores/AppPreferencesStore";
 import { routeUrl } from "~/utils/routeUrl";
 
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BsGridFill, BsPlus } from "react-icons/bs";
 import { LuFilter } from "react-icons/lu";
@@ -40,6 +40,7 @@ import Link from "next/link";
 import Binoculars from "~/components/ui/icons/Binoculars";
 import Spinner from "~/components/ui/Spinner";
 import { VisuallyHidden } from "~/components/ui/visually-hidden";
+import type { PublicTabs } from "~/server/publicTabs";
 import type { InfiniteQueryParams } from "~/server/api/routers/search";
 import { api } from "~/utils/api";
 import { cn } from "~/utils/cn";
@@ -80,6 +81,7 @@ const difficultyDescriptions = [
 ];
 
 interface SearchResults {
+  initialTabs?: PublicTabs;
   isFetchingArtistId?: boolean; // happens whenever user manually searches for an artist, need to fetch the id as well
   isFetchingUserMetadata?: boolean; // happens whenever visiting a user's profile page, need to fetch the user's metadata first
   userDoesNotExist?: boolean; // happens whenever user manually searches for a user that doesn't exist
@@ -92,6 +94,7 @@ interface SearchResults {
 }
 
 function SearchResults({
+  initialTabs,
   isFetchingArtistId,
   isFetchingUserMetadata,
   userDoesNotExist,
@@ -102,7 +105,7 @@ function SearchResults({
   const mobileToolbarRef = useRef<HTMLDivElement>(null);
   const desktopToolbarRef = useRef<HTMLDivElement>(null);
   const { asPath, query, pathname } = useRouteLocation();
-  const { push } = useRouter();
+  const router = useRouter();
 
   const { viewportLabel, color, theme } = useAppPreferencesStore((state) => ({
     viewportLabel: state.viewportLabel,
@@ -125,7 +128,6 @@ function SearchResults({
     difficulty,
     sortBy,
     renderSearch404,
-    searchParamsParsed,
   } = useGetUrlParamFilters();
 
   const { data: currentUser } = api.user.getById.useQuery(userId!, {
@@ -161,9 +163,12 @@ function SearchResults({
   } = api.search.getInfiniteTabsBySearchQuery.useInfiniteQuery(
     getInfiniteQueryParams(),
     {
+      staleTime: initialTabs ? 30_000 : 0,
+      initialData: initialTabs
+        ? { pages: [initialTabs], pageParams: [null] }
+        : undefined,
       getNextPageParam: (lastPage) => lastPage.data.nextCursor,
       enabled:
-        searchParamsParsed &&
         !renderSearch404 &&
         (!asPath.includes("/artist") || Boolean(query.id)) &&
         (!asPath.includes("/profile/tabs") || !!currentUser) &&
@@ -174,8 +179,7 @@ function SearchResults({
   );
   const searchResultsCount = tabResults?.pages[0]?.count ?? 0;
   const waitingForResults = Boolean(
-    !tabResults &&
-    (isFetching || !searchParamsParsed || isFetchingUserMetadata),
+    !tabResults && (isFetching || isFetchingUserMetadata),
   );
   const loadingResultsCount = Boolean(isFetchingProfile || waitingForResults);
 
@@ -251,44 +255,6 @@ function SearchResults({
     sortBy: sortBy,
   });
 
-  const [initialFilters, setInitialFilters] = useState<{
-    genre: string | undefined;
-    tuning: string | undefined;
-    capo: boolean | undefined;
-    difficulty: number | undefined;
-    sortBy: string | undefined;
-  } | null>(null);
-
-  // unsure if this effect is necessary
-  useLayoutEffect(() => {
-    if (!searchParamsParsed || initialFilters) return;
-
-    setLocalFilters({
-      genre: genre,
-      tuning: tuning,
-      capo: capo,
-      difficulty: difficulty,
-      sortBy: sortBy,
-    });
-
-    setInitialFilters({
-      genre: genre,
-      tuning: tuning,
-      capo: capo,
-      difficulty: difficulty,
-      sortBy: sortBy,
-    });
-  }, [
-    searchParamsParsed,
-    initialFilters,
-    searchQuery,
-    genre,
-    tuning,
-    capo,
-    difficulty,
-    sortBy,
-  ]);
-
   const {
     ref: stickyStylesSentinelRef,
     inView: stickyHeaderNotActive, // TODO: find a better name for this
@@ -340,7 +306,7 @@ function SearchResults({
 
     setDrawerOpen(false);
 
-    push(routeUrl(pathname, newQuery), { scroll: false });
+    router.push(routeUrl(pathname, newQuery), { scroll: false });
   }
 
   function resetSearchFilters() {
@@ -1058,7 +1024,7 @@ function SearchResults({
                                     render={
                                       <Link
                                         prefetch={false}
-                                        href={`/artist/${artist.name}/${artist.id}`}
+                                        href={`/artist/${encodeURIComponent(artist.name)}/${artist.id}/filters`}
                                         className="baseFlex gap-1"
                                       >
                                         <svg

@@ -16,7 +16,6 @@ export const OPEN_GRAPH_IMAGE = {
 
 export function getCanonicalUrl(path: string) {
   const url = new URL(path, SITE_URL);
-  url.search = "";
   url.hash = "";
   url.pathname = url.pathname.replace(/\/$/, "") || "/";
   return url.toString();

@@ -1,3 +1,9 @@
+import {
+  getMostRecentAndPopularTabs,
+  tabCardSelect,
+  tabPageSize,
+  newestFirst,
+} from "~/server/publicTabs";
 import { TRPCError } from "@trpc/server";
 import { Prisma } from "../../../generated/client";
 import { z } from "zod";
@@ -194,115 +200,9 @@ export const searchRouter = createTRPCRouter({
     return { tabs: sanitizedTabs, artists: popularArtists };
   }),
 
-  getMostRecentAndPopularTabs: publicProcedure.query(async ({ ctx }) => {
-    const mostRecentTabsPromise = ctx.prisma.tab.findMany({
-      select: {
-        id: true,
-        title: true,
-        genre: true,
-        createdAt: true,
-        updatedAt: true,
-        difficulty: true,
-        averageRating: true,
-        ratingsCount: true,
-        artist: {
-          select: {
-            id: true,
-            name: true,
-            isVerified: true,
-          },
-        },
-        createdBy: {
-          select: {
-            userId: true,
-            username: true,
-          },
-        },
-      },
-      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-      take: 15,
-    });
-
-    const mostPopularTabsPromise = ctx.prisma.tab.findMany({
-      select: {
-        id: true,
-        title: true,
-        genre: true,
-        createdAt: true,
-        updatedAt: true,
-        difficulty: true,
-        averageRating: true,
-        ratingsCount: true,
-        artist: {
-          select: {
-            id: true,
-            name: true,
-            isVerified: true,
-          },
-        },
-        createdBy: {
-          select: {
-            userId: true,
-            username: true,
-          },
-        },
-      },
-      orderBy: [{ pageViews: "desc" }, { id: "desc" }],
-      take: 15,
-    });
-
-    const [mostRecentTabs, mostPopularTabs] = await Promise.all([
-      mostRecentTabsPromise,
-      mostPopularTabsPromise,
-    ]);
-
-    const fullMostRecentTabs: MinimalTabRepresentation[] = mostRecentTabs.map(
-      (tab) => {
-        return {
-          ...tab,
-          artist: tab.artist
-            ? {
-                id: tab.artist.id,
-                name: tab.artist.name,
-                isVerified: tab.artist.isVerified,
-              }
-            : null,
-          createdBy: tab.createdBy
-            ? {
-                userId: tab.createdBy.userId,
-                username: tab.createdBy.username,
-              }
-            : null,
-        };
-      },
-    );
-
-    const fullMostPopularTabs: MinimalTabRepresentation[] = mostPopularTabs.map(
-      (tab) => {
-        return {
-          ...tab,
-          artist: tab.artist
-            ? {
-                id: tab.artist.id,
-                name: tab.artist.name,
-                isVerified: tab.artist.isVerified,
-              }
-            : null,
-          createdBy: tab.createdBy
-            ? {
-                userId: tab.createdBy.userId,
-                username: tab.createdBy.username,
-              }
-            : null,
-        };
-      },
-    );
-
-    return {
-      mostRecentTabs: fullMostRecentTabs,
-      mostPopularTabs: fullMostPopularTabs,
-    };
-  }),
+  getMostRecentAndPopularTabs: publicProcedure.query(() =>
+    getMostRecentAndPopularTabs(),
+  ),
 
   getTabTitlesBySearchQuery: publicProcedure
     .input(z.string())
@@ -464,7 +364,7 @@ export const searchRouter = createTRPCRouter({
         usernameToSelectFrom: z.string().optional(), // Filter by creator's username
         artistIdToSelectFrom: z.number().optional(), // Filter by artist
         bookmarkedByUserId: z.string().optional(), // Filter by bookmarker
-        limit: z.number().int().min(1).max(50).optional().default(15),
+        limit: z.number().int().min(1).max(50).optional().default(tabPageSize),
         // Cursor is a page number for both Prisma and raw FTS paths
         // We'll treat null/undefined as the first page (page 0)
         cursor: z.number().int().min(0).max(1_000_000).nullish(),
@@ -719,7 +619,7 @@ export const searchRouter = createTRPCRouter({
         let orderBy: Prisma.TabOrderByWithRelationInput[];
         switch (sortBy) {
           case "newest":
-            orderBy = [{ createdAt: "desc" }, { id: "desc" }];
+            orderBy = [...newestFirst];
             break;
           case "oldest":
             orderBy = [{ createdAt: "asc" }, { id: "asc" }];
@@ -739,29 +639,7 @@ export const searchRouter = createTRPCRouter({
         }
 
         try {
-          const select = {
-            id: true,
-            title: true,
-            genre: true,
-            createdAt: true,
-            updatedAt: true,
-            difficulty: true,
-            averageRating: true,
-            ratingsCount: true,
-            artist: {
-              select: {
-                id: true,
-                name: true,
-                isVerified: true,
-              },
-            },
-            createdBy: {
-              select: {
-                userId: true,
-                username: true,
-              },
-            },
-          } satisfies Prisma.TabSelect;
+          const select = tabCardSelect;
           const bookmarkDateSort =
             bookmarkedByUserId !== undefined &&
             (sortBy === "newest" || sortBy === "oldest");

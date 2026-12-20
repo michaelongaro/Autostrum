@@ -15,7 +15,18 @@ import { decodeRouteSegment } from "~/utils/decodeRouteSegment";
 import { formatNumber } from "~/utils/formatNumber";
 import getDynamicFontSize from "~/utils/getDynamicFontSize";
 
-function ArtistProfile({ uniqueKey }: { uniqueKey: string }) {
+import type { Artist } from "~/generated/browser";
+import type { PublicTabs } from "~/server/publicTabs";
+
+function ArtistProfile({
+  uniqueKey,
+  initialArtist,
+  initialTabs,
+}: {
+  uniqueKey: string;
+  initialArtist?: Artist | null;
+  initialTabs?: PublicTabs;
+}) {
   const { pathname, query } = useRouteLocation();
   const router = useRouter();
   const utils = api.useUtils();
@@ -25,7 +36,11 @@ function ArtistProfile({ uniqueKey }: { uniqueKey: string }) {
 
   const { data: artist, isError } = api.artist.getByNameAndOrId.useQuery(
     { id, name },
-    { enabled: id !== undefined || Boolean(name) },
+    {
+      enabled: id !== undefined || Boolean(name),
+      initialData: initialArtist,
+      staleTime: initialArtist ? 30_000 : 0,
+    },
   );
   const loading = artist === undefined && !isError;
 
@@ -55,7 +70,7 @@ function ArtistProfile({ uniqueKey }: { uniqueKey: string }) {
   return (
     <motion.div
       key={uniqueKey}
-      initial={{ opacity: 0 }}
+      initial={false}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.5 }}
@@ -121,6 +136,7 @@ function ArtistProfile({ uniqueKey }: { uniqueKey: string }) {
         </div>
 
         <SearchResults
+          initialTabs={initialTabs}
           isFetchingArtistId={loading || (Boolean(artist) && id === undefined)}
           relatedArtists={relatedArtists}
           isFetchingRelatedArtists={isFetchingRelatedArtists}

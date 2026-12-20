@@ -5,7 +5,7 @@ import { BsMusicNoteBeamed } from "react-icons/bs";
 import { FaEye, FaStar } from "react-icons/fa";
 import { IoBookmark } from "react-icons/io5";
 import { TbPinned } from "react-icons/tb";
-import GridTabCard from "~/components/Search/GridTabCard";
+import { GridTabCardContent } from "~/components/Search/GridTabCard";
 import { Button } from "~/components/ui/button";
 import {
   Carousel,
@@ -200,7 +200,9 @@ function WeeklyFeaturedUsers({
                       No active pinned tab
                     </div>
                   ) : (
-                    <GridTabCard
+                    <GridTabCardContent
+                      pathname="/explore"
+                      animateOnMount={false}
                       minimalTab={user.pinnedTab}
                       currentUser={currentUser}
                       pinnedTabType={

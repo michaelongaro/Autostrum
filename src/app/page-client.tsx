@@ -1,18 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { BsGridFill } from "react-icons/bs";
 import GenreCards from "~/components/Explore/GenreCards";
-import CustomizeLook from "~/components/HomePage/CustomizeLook";
 import FAQ from "~/components/HomePage/FAQ";
 import FeatureShowcase from "~/components/HomePage/FeatureShowcase";
 import Hero from "~/components/HomePage/Hero";
-import SignupCTA from "~/components/HomePage/SignupCTA";
-import TabDiscovery from "~/components/HomePage/TabDiscovery";
-import TabMarquee from "~/components/HomePage/TabMarquee";
 import ToolsShowcase from "~/components/HomePage/ToolsShowcase";
 import { Button } from "~/components/ui/button";
-import { Separator } from "~/components/ui/separator";
 
 function Home() {
   return (
@@ -51,11 +45,8 @@ function Home() {
 
       <FeatureShowcase />
 
-      {/* <TabDiscovery /> */}
-      {/* <TabMarquee /> */}
       <ToolsShowcase />
-      {/* <SignupCTA />
-      <CustomizeLook /> */}
+
       <FAQ />
     </div>
   );

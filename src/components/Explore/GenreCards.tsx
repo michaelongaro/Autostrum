@@ -1,5 +1,5 @@
 import { routeUrl } from "~/utils/routeUrl";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { motion, useMotionTemplate, useMotionValue } from "framer-motion";
 
 import { api } from "~/utils/api";
@@ -47,7 +47,7 @@ function GenreCards() {
           name={genre}
           color={color}
           image={genreNameToImageMap[genre] ?? miscImage}
-          totalTabs={genres?.get(genre) ?? 0}
+          totalTabs={genres ? (genres.get(genre) ?? 0) : undefined}
           // Load the first row before hydration, including all four desktop columns.
           eager={index < 4}
         />
@@ -62,13 +62,11 @@ interface GenreCard {
   name: string;
   color: string;
   image: StaticImageData;
-  totalTabs: number;
+  totalTabs: number | undefined;
   eager: boolean;
 }
 
 function GenreCard({ name, color, image, totalTabs, eager }: GenreCard) {
-  const router = useRouter();
-
   const mouseX = useMotionValue(0);
   const mouseY = useMotionValue(0);
 
@@ -76,33 +74,24 @@ function GenreCard({ name, color, image, totalTabs, eager }: GenreCard) {
     currentTarget,
     clientX,
     clientY,
-  }: React.MouseEvent<HTMLDivElement, MouseEvent>) {
+  }: React.MouseEvent<HTMLAnchorElement, MouseEvent>) {
     const { left, top } = currentTarget.getBoundingClientRect();
 
     mouseX.set(clientX - left);
     mouseY.set(clientY - top);
   }
 
-  function searchForSpecificGenre(genre: string) {
-    router.push(routeUrl("/search/filters", { genre }));
-  }
-
   return (
     // Keep the card visible from SSR onward. Nested entrance fades and an idle
     // brightness filter force extra compositing of the filtered images on iOS.
-    <div
-      tabIndex={0}
+    <Link
+      prefetch={false}
+      href={routeUrl("/search/filters", { genre: name })}
       style={{
         backgroundColor: color,
       }}
       className="baseVertFlex group relative isolate h-28 w-full cursor-pointer !items-start !justify-start !overflow-hidden rounded-lg p-4 text-primary-foreground shadow-md transition hover:shadow-lg active:brightness-75 sm:h-36 sm:p-6"
       onMouseMove={handleMouseMove}
-      onClick={() => {
-        searchForSpecificGenre(name);
-      }}
-      onKeyDown={(event) =>
-        event.key === "Enter" && searchForSpecificGenre(name)
-      }
     >
       <motion.div
         key={`genreCardButton${name}Hover`}
@@ -131,9 +120,11 @@ function GenreCard({ name, color, image, totalTabs, eager }: GenreCard) {
       </p>
 
       {/* z-index as fallback just in case for weird safari positioning */}
-      <p className="z-10 drop-shadow-xl lg:text-primary-foreground/75 lg:drop-shadow-none">{`${formatNumber(totalTabs)} ${
-        totalTabs === 1 ? "tab" : "tabs"
-      }`}</p>
+      <p className="z-10 drop-shadow-xl lg:text-primary-foreground/75 lg:drop-shadow-none">
+        {totalTabs === undefined
+          ? "\u00a0"
+          : `${formatNumber(totalTabs)} ${totalTabs === 1 ? "tab" : "tabs"}`}
+      </p>
 
       <Image
         src={image}
@@ -143,6 +134,6 @@ function GenreCard({ name, color, image, totalTabs, eager }: GenreCard) {
         // had to do some magic number positioning/width/clip-path to reduce visible 1px of bg color on right side of desktop card
         className="pointer-events-none absolute bottom-0 right-[-1px] h-full w-[calc(100%+1px)] max-w-none select-none rounded-lg object-cover object-center opacity-75 grayscale lg:rounded-none lg:[clip-path:polygon(60%_0%,101%_0%,101%_100%,40%_100%)]"
       />
-    </div>
+    </Link>
   );
 }
