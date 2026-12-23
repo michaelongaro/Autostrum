@@ -181,9 +181,9 @@ function MobileHeader() {
                     <Link
                       prefetch={false}
                       href={"/explore"}
-                      className="baseFlex w-[165px] gap-2.5 text-[1.13rem]"
+                      className="baseFlex w-[165px] gap-2 text-[1.13rem]"
                     >
-                      <CiCompass1 className="size-5" />
+                      <CiCompass1 className="size-5 stroke-[0.5px]" />
                       Explore
                     </Link>
                   }
@@ -234,7 +234,7 @@ function MobileHeader() {
                       <Link
                         prefetch={false}
                         href={"/tools"}
-                        className="baseFlex w-[165px] gap-2"
+                        className="baseFlex w-[165px] gap-[6px]"
                       >
                         <PiMetronome className="size-5 shrink-0" />
                         Tools
@@ -258,7 +258,7 @@ function MobileHeader() {
                       <Link
                         prefetch={false}
                         href={"/tuner"}
-                        className="baseFlex w-[165px] gap-2"
+                        className="baseFlex w-[165px] gap-[7px]"
                       >
                         <TuningFork className="size-4" />
                         Tuner
