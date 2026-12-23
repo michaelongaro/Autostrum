@@ -732,7 +732,9 @@ function SearchResults({
                 <div className="baseFlex gap-2">
                   {/* layout type selector */}
                   <div className="baseFlex gap-3">
-                    <Label>Layout</Label>
+                    <p className="hidden text-sm font-medium sm:block">
+                      Layout
+                    </p>
                     <AnimatedToggleGroup
                       data-search-layout-toggle=""
                       aria-label="Search results layout"
