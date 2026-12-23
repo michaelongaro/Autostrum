@@ -309,7 +309,7 @@ function SearchInput({
             transition={{
               duration: 0.2,
             }}
-            className={`absolute left-0 top-full z-50 w-full overflow-hidden rounded-md rounded-t-none border-border bg-background ${isMobileSearch ? "border-t" : "border !shadow-[0px_10px_15px_-3px_rgba(0,0,0,0.2)]"}`}
+            className={`absolute left-0 top-full z-50 w-full overflow-hidden rounded-md rounded-t-none border-border bg-background ${isMobileSearch ? "border-t" : "border border-t-0 !shadow-[0px_10px_15px_-3px_rgba(0,0,0,0.2)]"}`}
           >
             <div className="baseFlex w-full !justify-between p-2 text-sm">
               <div className="baseFlex ml-1 gap-3">
