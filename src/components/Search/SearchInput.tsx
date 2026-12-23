@@ -4,7 +4,7 @@ import { useRouteLocation } from "~/hooks/useRouteLocation";
 import { AnimatePresence, motion } from "framer-motion";
 import debounce from "lodash.debounce";
 
-import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BiSearchAlt2 } from "react-icons/bi";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -18,7 +18,6 @@ import { Separator } from "~/components/ui/separator";
 import Verified from "~/components/ui/icons/Verified";
 import Link from "next/link";
 import Spinner from "~/components/ui/Spinner";
-import { PiChartLineUpBold } from "react-icons/pi";
 import { LuTrendingUp } from "react-icons/lu";
 import { IoStatsChart } from "react-icons/io5";
 
@@ -32,12 +31,22 @@ function SearchInput({
   setShowMobileSearch,
 }: SearchInput) {
   const { query } = useRouteLocation();
-  const { push } = useRouter();
+  const router = useRouter();
   const isMobileSearch = setShowMobileSearch !== undefined;
+  const routeSearchQuery = typeof query.search === "string" ? query.search : "";
 
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(routeSearchQuery);
+  const [previousRouteSearchQuery, setPreviousRouteSearchQuery] =
+    useState(routeSearchQuery);
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState("");
   const [searchType, setSearchType] = useState<"songs" | "artists">("songs");
+
+  // Reset only when the URL's search text changes. A deferred effect can run
+  // after typing begins and replace the text the user is about to submit.
+  if (previousRouteSearchQuery !== routeSearchQuery) {
+    setPreviousRouteSearchQuery(routeSearchQuery);
+    setSearchQuery(routeSearchQuery);
+  }
 
   const [showAutofillResults, setShowAutofillResults] = useState(false);
   const [enterButtonBeingPressed, setEnterButtonBeingPressed] = useState(false);
@@ -66,12 +75,6 @@ function SearchInput({
         enabled: debouncedSearchQuery.length > 0 && searchType === "artists",
       },
     );
-
-  useEffect(() => {
-    startTransition(() => {
-      setSearchQuery((query.search as string) ?? "");
-    });
-  }, [query]);
 
   useEffect(() => {
     function preventMobileIOSKeyboardScroll(e: TouchEvent) {
@@ -133,6 +136,12 @@ function SearchInput({
     };
   }, [debouncedSetSearch]);
 
+  function closeSearch() {
+    setShowAutofillResults(false);
+    setShowMobileSearch?.(false);
+    searchInputRef.current?.blur();
+  }
+
   function adjustQueryParams({
     searchQuery,
     tabId,
@@ -142,13 +151,15 @@ function SearchInput({
     tabId?: number;
     artistId?: number;
   }) {
-    setShowAutofillResults(false);
+    // Query-only and same-URL searches do not trigger the header's pathname
+    // effect, so dismiss the dialog as part of every submission.
+    closeSearch();
     const encodedSearchQuery = encodeURIComponent(searchQuery.trim());
 
     if (tabId) {
-      void push(`/tab/${tabId}/${encodedSearchQuery}`);
+      router.push(`/tab/${tabId}/${encodedSearchQuery}`);
     } else if (searchType === "artists" && artistId) {
-      void push(`/artist/${encodedSearchQuery}/${artistId}/filters`);
+      router.push(`/artist/${encodedSearchQuery}/${artistId}/filters`);
     } else {
       const pathname = "/search/filters";
       const newQuery = {
@@ -160,9 +171,9 @@ function SearchInput({
       };
 
       if (Object.keys(newQuery).length > 0) {
-        push(routeUrl(pathname, newQuery));
+        router.push(routeUrl(pathname, newQuery));
       } else {
-        void push(pathname);
+        router.push(pathname);
       }
     }
   }
@@ -188,7 +199,7 @@ function SearchInput({
           onClick={() => {
             setShowMobileSearch?.(false);
           }}
-          className="ml-1"
+          className="ml-1 size-11 shrink-0 p-0"
         >
           <FaArrowLeft className="size-4" />
         </Button>
@@ -272,7 +283,7 @@ function SearchInput({
               setEnterButtonBeingPressed(false);
             }
           }}
-          className={`md:h-10 md:px-4 ${enterButtonBeingPressed ? "!brightness-75" : ""}`}
+          className={`size-11 shrink-0 p-0 md:h-10 md:w-auto md:px-4 ${enterButtonBeingPressed ? "!brightness-75" : ""}`}
         >
           <BiSearchAlt2 className="mt-1 size-[22px] lg:mt-0 lg:size-6" />
         </Button>
@@ -298,7 +309,7 @@ function SearchInput({
             transition={{
               duration: 0.2,
             }}
-            className={`absolute left-0 z-50 w-full overflow-hidden rounded-md rounded-t-none border-border bg-background ${isMobileSearch ? "top-11 border-t" : "top-[45px] border !shadow-[0px_10px_15px_-3px_rgba(0,0,0,0.2)]"}`}
+            className={`absolute left-0 top-full z-50 w-full overflow-hidden rounded-md rounded-t-none border-border bg-background ${isMobileSearch ? "border-t" : "border !shadow-[0px_10px_15px_-3px_rgba(0,0,0,0.2)]"}`}
           >
             <div className="baseFlex w-full !justify-between p-2 text-sm">
               <div className="baseFlex ml-1 gap-3">
@@ -415,9 +426,7 @@ function SearchInput({
                                       transition: "filter 150ms linear",
                                     }}
                                     className="baseVertFlex z-50 !size-full min-h-10 !items-start rounded-none !px-3 py-2"
-                                    onClick={() => {
-                                      setShowAutofillResults(false);
-                                    }}
+                                    onClick={closeSearch}
                                     onKeyDown={(e) => {
                                       if (e.key === "Enter") {
                                         adjustQueryParams({
@@ -526,9 +535,7 @@ function SearchInput({
                                       transition: "filter 150ms linear",
                                     }}
                                     className="baseFlex z-50 min-h-10 w-full !justify-start gap-2 rounded-none !px-3 py-2"
-                                    onClick={() => {
-                                      setShowAutofillResults(false);
-                                    }}
+                                    onClick={closeSearch}
                                     onKeyDown={(e) => {
                                       if (e.key === "Enter") {
                                         adjustQueryParams({
@@ -629,9 +636,7 @@ function SearchInput({
                                     transition: "filter 150ms linear",
                                   }}
                                   className="baseVertFlex z-50 !size-full min-h-10 !items-start rounded-none !px-3 py-2"
-                                  onClick={() => {
-                                    setShowAutofillResults(false);
-                                  }}
+                                  onClick={closeSearch}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter") {
                                       adjustQueryParams({
@@ -755,9 +760,7 @@ function SearchInput({
                                     transition: "filter 150ms linear",
                                   }}
                                   className="baseFlex z-50 min-h-10 w-full !justify-start gap-2 rounded-none !px-3 py-2"
-                                  onClick={() => {
-                                    setShowAutofillResults(false);
-                                  }}
+                                  onClick={closeSearch}
                                   onKeyDown={(e) => {
                                     if (e.key === "Enter") {
                                       adjustQueryParams({

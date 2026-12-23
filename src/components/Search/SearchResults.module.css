@@ -4,6 +4,12 @@
   min-width: 0;
 }
 
+/* The head script runs before first paint. Keep the SSR links available without
+   JavaScript, but do not show a grid while a saved table preference resolves. */
+:global(html[data-search-layout-preference="table"]) .layoutPending {
+  visibility: hidden;
+}
+
 /* Leave room for the cards and filters instead of reserving 25% for margins. */
 @media (min-width: 768px) {
   .pageShell {

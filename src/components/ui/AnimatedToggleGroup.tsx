@@ -21,6 +21,7 @@ interface AnimatedToggleGroupProps<Value extends string> {
   itemClassName?: string;
   size?: ButtonProps["size"];
   disabled?: boolean;
+  animate?: boolean;
   variant?: "default" | "accent" | "inverse";
   "data-search-layout-toggle"?: string;
 }
@@ -33,6 +34,7 @@ export function AnimatedToggleGroup<Value extends string>({
   itemClassName,
   size,
   disabled = false,
+  animate = true,
   variant = "default",
   ...props
 }: AnimatedToggleGroupProps<Value>) {
@@ -51,13 +53,9 @@ export function AnimatedToggleGroup<Value extends string>({
       if (!selected || !labels.clientWidth) return;
       const left = selected.offsetLeft;
       const right = labels.clientWidth - left - selected.offsetWidth;
-      const radius = getComputedStyle(
-        labels.parentElement ?? labels,
-      ).borderTopLeftRadius;
-      const leftRadius = selected === labels.firstElementChild ? radius : "0px";
-      const rightRadius = selected === labels.lastElementChild ? radius : "0px";
-      // Animate the corners with the inset so only the group's outer edges round.
-      mask.style.clipPath = `inset(0 ${right}px 0 ${left}px round ${leftRadius} ${rightRadius} ${rightRadius} ${leftRadius})`;
+      // The group's overflow clips the outer corners to the inside of its
+      // border. Rounding this inner mask again leaves gaps behind the highlight.
+      mask.style.clipPath = `inset(0 ${right}px 0 ${left}px)`;
       mask.style.visibility = "visible";
     };
 
@@ -111,7 +109,10 @@ export function AnimatedToggleGroup<Value extends string>({
         inert
         data-layout-pill=""
         className="maskedToggleHighlight pointer-events-none absolute inset-0 flex"
-        style={{ visibility: "hidden" }}
+        style={{
+          visibility: "hidden",
+          transition: animate ? undefined : "none",
+        }}
       >
         {options.map((option) => (
           <span

@@ -6,7 +6,7 @@ import { useRouteLocation } from "~/hooks/useRouteLocation";
 import { useAppPreferencesStore } from "~/stores/AppPreferencesStore";
 import { routeUrl } from "~/utils/routeUrl";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { BsGridFill, BsPlus } from "react-icons/bs";
 import { LuFilter } from "react-icons/lu";
@@ -191,10 +191,18 @@ function SearchResults({
     },
   );
   const layout = layoutPreference.value === "table" ? "table" : "grid";
+  const { fetch: fetchLayoutPreference } = layoutPreference;
+
+  useLayoutEffect(() => {
+    // Resolve storage before painting a client navigation. On a full load, the
+    // head initializer hides the provisional grid for saved table preferences.
+    fetchLayoutPreference();
+  }, [fetchLayoutPreference]);
 
   const layoutTransition = useRef<ViewTransition | null>(null);
   const requestedLayout = useRef<"grid" | "table" | null>(null);
   const [keepGridMounted, setKeepGridMounted] = useState(false);
+  const [animateLayoutToggle, setAnimateLayoutToggle] = useState(false);
 
   function changeLayout(nextLayout: "grid" | "table") {
     if (nextLayout === (requestedLayout.current ?? layout)) return;
@@ -203,6 +211,9 @@ function SearchResults({
 
     const update = () =>
       flushSync(() => {
+        // Restoring a saved preference must snap to its position. Enable the
+        // pill transition only after the user explicitly changes the layout.
+        setAnimateLayoutToggle(true);
         if (layout === "grid") setKeepGridMounted(true);
         layoutPreference.set(nextLayout);
       });
@@ -347,7 +358,12 @@ function SearchResults({
   }
 
   return (
-    <div className="baseFlex min-h-[calc(100dvh-4rem-6rem-56px)] w-full !items-start gap-4 md:min-h-[calc(100dvh-4rem-12rem-56px)]">
+    <div
+      className={cn(
+        "baseFlex min-h-[calc(100dvh-4rem-6rem-56px)] w-full !items-start gap-4 md:min-h-[calc(100dvh-4rem-12rem-56px)]",
+        layoutPreference.value === undefined && styles.layoutPending,
+      )}
+    >
       {/* lg+ filters sidebar */}
       <div
         className={cn(
@@ -723,6 +739,7 @@ function SearchResults({
                       variant="accent"
                       value={layout}
                       onValueChange={changeLayout}
+                      animate={animateLayoutToggle}
                       disabled={disableFiltersAndLayoutToggle}
                       size="sm"
                       options={[
@@ -917,6 +934,7 @@ function SearchResults({
                     variant="accent"
                     value={layout}
                     onValueChange={changeLayout}
+                    animate={animateLayoutToggle}
                     disabled={disableFiltersAndLayoutToggle}
                     size="sm"
                     options={[

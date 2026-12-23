@@ -55,6 +55,12 @@ const themeInitializerScript = `
         : storedTheme;
 
     const root = document.documentElement;
+    root.setAttribute(
+      "data-search-layout-preference",
+      window.localStorage.getItem("autostrum-layout") === '"table"'
+        ? "table"
+        : "grid",
+    );
     const storedZoom = window.localStorage.getItem("autostrum-zoom") ?? "1";
     const tabZoom = Number(storedZoom.replace(/^"|"$/g, ""));
     if (Number.isFinite(tabZoom) && tabZoom > 0) {
