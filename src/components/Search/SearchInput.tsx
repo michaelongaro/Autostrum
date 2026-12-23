@@ -484,11 +484,10 @@ function SearchInput({
                                     </div>
 
                                     {song.artist.name && (
-                                      <div className="baseFlex ml-3 !items-start font-normal">
-                                        <div className="mt-1 h-[12px] w-[10px] rounded-bl-lg border border-r-0 border-t-0"></div>
-                                        <div className="baseFlex ml-1.5 mt-1 gap-1.5 text-sm">
+                                      <div className="baseFlex !items-start font-normal">
+                                        <div className="baseFlex mt-1 gap-1.5 text-sm">
                                           {song.artist.isVerified && (
-                                            <Verified className="size-[18px]" />
+                                            <Verified className="size-4" />
                                           )}
                                           {song.artist.name}
                                         </div>
