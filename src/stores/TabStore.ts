@@ -451,8 +451,7 @@ export const createTabStore = (
           set({ chordBeingEdited });
           if (
             previous !== null &&
-            chordBeingEdited !== null &&
-            previous.value.id === chordBeingEdited.value.id
+            previous.value.id === chordBeingEdited?.value.id
           ) {
             chordHistory.record(previous, get().chordBeingEdited!);
           } else {
@@ -467,8 +466,7 @@ export const createTabStore = (
           set({ strummingPatternBeingEdited });
           if (
             previous !== null &&
-            strummingPatternBeingEdited !== null &&
-            previous.value.id === strummingPatternBeingEdited.value.id
+            previous.value.id === strummingPatternBeingEdited?.value.id
           ) {
             patternHistory.record(previous, get().strummingPatternBeingEdited!);
           } else {
