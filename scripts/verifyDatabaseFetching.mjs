@@ -333,11 +333,37 @@ try {
     sortBy: "newest",
   });
   assert.ok(publicResults.data.tabs.every((tab) => !("bookmarks" in tab)));
-  const fts = await guest.getInfiniteTabsBySearchQuery({
+  const relevance = {
     sortBy: "relevance",
     searchQuery: "Audit",
-  });
+    limit: 2,
+  };
+  const fts = await guest.getInfiniteTabsBySearchQuery(relevance);
   assert.equal(fts.count, 5);
+  assert.equal(fts.data.nextCursor, 1);
+  assert.deepEqual(
+    fts.data.tabs.map(({ id }) => id),
+    tabs.slice(0, 2).map(({ id }) => id),
+  );
+  const filtered = { ...relevance, capo: false, bookmarkedByUserId: ids[2] };
+  const last = await search.getInfiniteTabsBySearchQuery({
+    ...filtered,
+    cursor: 1,
+  });
+  assert.equal(last.count, 4);
+  assert.equal(last.data.nextCursor, null);
+  assert.deepEqual(
+    last.data.tabs.map(({ id }) => id),
+    tabs.slice(2, 4).map(({ id }) => id),
+  );
+  assert.deepEqual(
+    await search.getInfiniteTabsBySearchQuery({ ...filtered, cursor: 2 }),
+    { count: 4, data: { tabs: [], nextCursor: null } },
+  );
+  assert.deepEqual(
+    await guest.getInfiniteTabsBySearchQuery({ ...relevance, difficulty: 3 }),
+    { count: 0, data: { tabs: [], nextCursor: null } },
+  );
   assert.equal(
     (await userRouter.createCaller(context(null)).getById(ids[2]))
       .bookmarkedTabIds.length,
