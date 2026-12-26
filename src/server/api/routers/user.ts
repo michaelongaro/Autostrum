@@ -248,21 +248,12 @@ export const userRouter = createTRPCRouter({
   getStatistics: protectedProcedure.query(async ({ ctx }) => {
     const userId = ctx.auth.userId;
 
-    const user = await ctx.prisma.user.findUnique({
+    const userWithTabs = await ctx.prisma.user.findUnique({
       where: {
         userId,
       },
-    });
-
-    if (!user) return null;
-
-    // Fetch user's top 5 most viewed tabs / most bookmarked tabs / highest rated tabs
-    const [topViewedTabs, rawTopBookmarkedTabs, topRatedTabs] =
-      await Promise.all([
-        ctx.prisma.tab.findMany({
-          where: {
-            createdByUserId: userId,
-          },
+      include: {
+        tabs: {
           select: {
             id: true,
             title: true,
@@ -272,43 +263,50 @@ export const userRouter = createTRPCRouter({
             pageViews: "desc",
           },
           take: 5,
-        }),
-        ctx.prisma.tab.findMany({
-          where: {
-            createdByUserId: userId,
-          },
-          select: {
-            id: true,
-            title: true,
-            _count: {
-              select: {
-                bookmarks: true,
-              },
+        },
+      },
+    });
+
+    if (!userWithTabs) return null;
+
+    const { tabs: topViewedTabs, ...user } = userWithTabs;
+    const [rawTopBookmarkedTabs, topRatedTabs] = await Promise.all([
+      ctx.prisma.tab.findMany({
+        where: {
+          createdByUserId: userId,
+        },
+        select: {
+          id: true,
+          title: true,
+          _count: {
+            select: {
+              bookmarks: true,
             },
           },
-          orderBy: {
-            bookmarks: {
-              _count: "desc",
-            },
+        },
+        orderBy: {
+          bookmarks: {
+            _count: "desc",
           },
-          take: 5,
-        }),
-        ctx.prisma.tab.findMany({
-          where: {
-            createdByUserId: userId,
-          },
-          select: {
-            id: true,
-            title: true,
-            averageRating: true,
-            ratingsCount: true,
-          },
-          orderBy: {
-            averageRating: "desc",
-          },
-          take: 5,
-        }),
-      ]);
+        },
+        take: 5,
+      }),
+      ctx.prisma.tab.findMany({
+        where: {
+          createdByUserId: userId,
+        },
+        select: {
+          id: true,
+          title: true,
+          averageRating: true,
+          ratingsCount: true,
+        },
+        orderBy: {
+          averageRating: "desc",
+        },
+        take: 5,
+      }),
+    ]);
 
     const topBookmarkedTabs = rawTopBookmarkedTabs.map((tab) => ({
       id: tab.id,
