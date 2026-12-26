@@ -88,7 +88,12 @@ const send = mock.method(S3Client.prototype, "send", async (command) => {
   if (!object)
     throw Object.assign(new Error("Missing object"), { name: "NoSuchKey" });
   const body = Readable.from([object.body]);
-  body.transformToByteArray = async () => object.body;
+  body.transformToByteArray = async () => {
+    // A pooled S3 result can have unrelated bytes on either side of the image.
+    const padded = new Uint8Array(object.body.length + 2).fill(0xff);
+    padded.set(object.body, 1);
+    return padded.subarray(1, -1);
+  };
   return { Body: body, Metadata: { "tab-version": object.version } };
 });
 let browser;
@@ -168,6 +173,10 @@ try {
   for (const width of ["400", "800"]) {
     const response = await request(jpegHandler, { ...query, width });
     assert.equal(response.statusCode, 200);
+    assert.deepEqual(
+      response.body,
+      objects.get(`42/card-v1/${width}/light.jpeg`).body,
+    );
     assert.equal((await sharp(response.body).metadata()).width, Number(width));
     assert.match(response.headers["cache-control"], /immutable/);
     assert.deepEqual(
@@ -176,6 +185,10 @@ try {
     );
   }
   let response = await request(maskHandler, query);
+  assert.deepEqual(
+    response.body,
+    objects.get("42/card-v1/400/masks-v1.png").body,
+  );
   assert.equal((await sharp(response.body).metadata()).height, 187 * 7);
   assert.match(response.headers["cache-control"], /immutable/);
 
@@ -237,7 +250,7 @@ try {
       tabId: 42,
       theme: "light",
       version,
-      width: 330,
+      sizes: "330px",
       title: "Fixture",
       filterId: "fixture",
       onLoad() {},
