@@ -289,22 +289,26 @@ export const tabRouter = createTRPCRouter({
           await tx.user.update({
             where: { userId: tab.createdByUserId },
             data: { totalTabViews: { increment: 1 } },
+            select: { id: true },
           });
           await tx.weeklyUserTotalTabView.upsert({
             where: { userId: tab.createdByUserId },
             create: { userId: tab.createdByUserId, totalTabPageViews: 1 },
             update: { totalTabPageViews: { increment: 1 } },
+            select: { id: true },
           });
         }
         await tx.weeklyTabView.upsert({
           where: { tabId: input.tabId },
           create: { tabId: input.tabId, pageViews: 1 },
           update: { pageViews: { increment: 1 } },
+          select: { id: true },
         });
         if (tab.artistId) {
           await tx.artist.update({
             where: { id: tab.artistId },
             data: { totalViews: { increment: 1 } },
+            select: { id: true },
           });
         }
       });
