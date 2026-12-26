@@ -99,23 +99,34 @@ export function selectRelatedTabSections<T extends RelatedTabCandidate>(
   if (publicCandidates.length === 0) return [];
 
   const frequencies = buildFrequencies([source, ...publicCandidates]);
-  const ranked = publicCandidates.toSorted((a, b) =>
-    compareCandidates(source, a, b, frequencies),
-  );
+  const ranked = publicCandidates
+    .map((candidate) => {
+      const match = attributeMatch(source, candidate, frequencies);
+      return {
+        candidate,
+        sameArtist: isSameArtist(source, candidate),
+        score: similarityScore(match),
+        similar: establishesSimilarity(match),
+      };
+    })
+    .sort((a, b) => {
+      if (a.sameArtist !== b.sameArtist) return a.sameArtist ? -1 : 1;
+      return b.score - a.score || a.candidate.id - b.candidate.id;
+    });
 
   const artistTabs: T[] = [];
   const similarTabs: T[] = [];
   const otherArtistTabs: T[] = [];
 
-  for (const candidate of ranked) {
-    if (isSameArtist(source, candidate)) {
+  for (const { candidate, sameArtist, similar } of ranked) {
+    if (sameArtist) {
       artistTabs.push(candidate);
       continue;
     }
 
     otherArtistTabs.push(candidate);
 
-    if (establishesSimilarity(source, candidate, frequencies)) {
+    if (similar) {
       similarTabs.push(candidate);
     }
   }
@@ -126,7 +137,7 @@ export function selectRelatedTabSections<T extends RelatedTabCandidate>(
   const similarCandidates =
     similarTabs.length > 0 ? similarTabs : otherArtistTabs;
   const selectedSimilar = (
-    similarCandidates.length > 0 ? similarCandidates : ranked
+    similarCandidates.length > 0 ? similarCandidates : artistTabs
   ).slice(0, RELATED_TAB_LIMIT);
 
   const sections: RelatedTabSection<T>[] = [];
@@ -146,28 +157,6 @@ export function selectRelatedTabSections<T extends RelatedTabCandidate>(
   return sections;
 }
 
-function compareCandidates(
-  source: RelatedTabSource,
-  a: RelatedTabCandidate,
-  b: RelatedTabCandidate,
-  frequencies: Frequencies,
-): number {
-  const aIsSameArtist = isSameArtist(source, a);
-  const bIsSameArtist = isSameArtist(source, b);
-
-  if (aIsSameArtist !== bIsSameArtist) {
-    return aIsSameArtist ? -1 : 1;
-  }
-
-  const scoreDelta =
-    similarityScore(source, b, frequencies) -
-    similarityScore(source, a, frequencies);
-
-  if (scoreDelta !== 0) return scoreDelta;
-
-  return a.id - b.id;
-}
-
 function isSameArtist(
   source: RelatedTabSource,
   candidate: RelatedTabCandidate,
@@ -175,13 +164,7 @@ function isSameArtist(
   return source.artistId != null && source.artistId === candidate.artistId;
 }
 
-function establishesSimilarity(
-  source: RelatedTabSource,
-  candidate: RelatedTabCandidate,
-  frequencies: Frequencies,
-): boolean {
-  const match = attributeMatch(source, candidate, frequencies);
-
+function establishesSimilarity(match: AttributeMatch): boolean {
   return (
     match.descriptiveGenre ||
     (match.tuning && match.tuningUncommon) ||
@@ -191,12 +174,7 @@ function establishesSimilarity(
   );
 }
 
-function similarityScore(
-  source: RelatedTabSource,
-  candidate: RelatedTabCandidate,
-  frequencies: Frequencies,
-): number {
-  const match = attributeMatch(source, candidate, frequencies);
+function similarityScore(match: AttributeMatch): number {
   let score = 0;
 
   if (match.descriptiveGenre) score += 100;
