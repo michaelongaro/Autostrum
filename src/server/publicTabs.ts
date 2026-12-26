@@ -32,10 +32,12 @@ export async function getMostRecentAndPopularTabs() {
 // Only seed the default, public listing. Personalized and filtered queries
 // still go through the search router.
 export const getPublicTabs = cache(
-  async (genre?: string, artistId?: number) => {
-    const where = { genre, artistId };
+  async (genre?: string, artist?: { id: number; _count: { Tab: number } }) => {
+    const where = { genre, artistId: artist?.id };
     const [count, tabs] = await Promise.all([
-      prisma.tab.count({ where }),
+      artist && genre === undefined
+        ? artist._count.Tab
+        : prisma.tab.count({ where }),
       prisma.tab.findMany({
         where,
         select: tabCardSelect,
