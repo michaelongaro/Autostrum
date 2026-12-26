@@ -506,13 +506,24 @@ try {
     baseUpdatedAt: tabs.get(published.id).updatedAt,
   };
   await owner.save(freshEdit);
-  const updatedTab = await publisher.update({
+  const editInput = {
     ...publicationInput,
     id: published.id,
     title: "Explicitly published edit",
     draft: { id: freshEdit.id, revision: 1 },
-  });
+  };
+  await assert.rejects(
+    publicTabs.createCaller(context("owner-b")).update(editInput),
+    /Unable to find tab or unauthorized/,
+  );
+  await rejectsWith(publisher.create(editInput), "NOT_FOUND");
+  const updatedTab = await publisher.update(editInput);
   assert.equal(updatedTab.title, "Explicitly published edit");
+  assert.deepEqual(
+    await publisher.update(editInput),
+    updatedTab,
+    "an edit retry returns the full published tab despite its newer version",
+  );
   assert.equal(
     updatedTab.sectionProgression.length,
     1,
