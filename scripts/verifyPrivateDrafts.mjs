@@ -27,6 +27,14 @@ const matches = (row, where) =>
       : row[key] === value,
   );
 const clone = (value) => structuredClone(value);
+const draftSelections = [];
+function project(row, select) {
+  draftSelections.push(select);
+  if (!row || !select) return clone(row);
+  return Object.fromEntries(
+    Object.keys(select).map((key) => [key, clone(row[key])]),
+  );
+}
 function update(row, data) {
   for (const [key, value] of Object.entries(data))
     row[key] = value?.increment ? row[key] + value.increment : clone(value);
@@ -34,9 +42,10 @@ function update(row, data) {
 }
 const db = {
   tabDraft: {
-    async findFirst({ where }) {
-      return clone(
+    async findFirst({ where, select }) {
+      return project(
         [...rows.values()].find((row) => matches(row, where)) ?? null,
+        select,
       );
     },
     async findFirstOrThrow(args) {
@@ -47,14 +56,11 @@ const db = {
     async findMany({ where, select }) {
       return [...rows.values()]
         .filter((row) => matches(row, where))
-        .map((row) =>
-          Object.fromEntries(
-            Object.keys(select).map((key) => [key, clone(row[key])]),
-          ),
-        );
+        .map((row) => project(row, select));
     },
-    async createMany({ data }) {
-      if (rows.has(data.id)) return { count: 0 };
+    async createManyAndReturn({ data, skipDuplicates, select }) {
+      assert.equal(skipDuplicates, true);
+      if (rows.has(data.id)) return [];
       rows.set(data.id, {
         ...clone(data),
         createdAt: new Date(++clock),
@@ -63,7 +69,13 @@ const db = {
         deletedAt: null,
         publishedTabId: null,
       });
-      return { count: 1 };
+      return [project(rows.get(data.id), select)];
+    },
+    async updateManyAndReturn({ where, data, select }) {
+      const row = rows.get(where.id);
+      if (!row || !matches(row, where)) return [];
+      update(row, data);
+      return [project(row, select)];
     },
     async updateMany({ where, data }) {
       let count = 0;
@@ -350,8 +362,32 @@ try {
   };
 
   await rejectsWith(guest.list({ ownerId: "owner-a" }), "UNAUTHORIZED");
-  const saved = await owner.save(first);
-  assert.equal(saved.revision, 1);
+  async function checkAutosave(input, revision) {
+    draftSelections.length = 0;
+    const saved = await owner.save(input);
+    assert.deepEqual(saved, {
+      revision,
+      updatedAt: rows.get(input.id).updatedAt,
+    });
+    assert.deepEqual(
+      draftSelections,
+      [
+        {
+          lastMutationId: true,
+          deletedAt: true,
+          revision: true,
+          updatedAt: true,
+          publishedTabId: true,
+          sourceTabId: true,
+          baseUpdatedAt: true,
+        },
+        { revision: true, updatedAt: true },
+      ],
+      "autosave should read metadata once and return the write acknowledgement",
+    );
+    return saved;
+  }
+  const saved = await checkAutosave(first, 1);
   assert.equal(
     rows.get(first.id).document.sectionProgression.length,
     1,
@@ -382,9 +418,9 @@ try {
     stranger.discard({ id: first.id, expectedRevision: 1 }),
     "CONFLICT",
   );
-  assert.equal(
-    (await owner.save(first)).revision,
-    1,
+  assert.deepEqual(
+    await owner.save(first),
+    saved,
     "lost-response replay must be idempotent",
   );
   const changed = {
@@ -393,7 +429,12 @@ try {
     mutationId: crypto.randomUUID(),
     document: document("Newer draft"),
   };
-  assert.equal((await owner.save(changed)).revision, 2);
+  const updated = await checkAutosave(changed, 2);
+  assert.deepEqual(await owner.save(changed), updated);
+  await rejectsWith(
+    owner.save({ ...changed, mutationId: crypto.randomUUID() }),
+    "CONFLICT",
+  );
   await rejectsWith(
     owner.save({ ...first, mutationId: crypto.randomUUID() }),
     "CONFLICT",
