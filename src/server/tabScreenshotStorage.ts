@@ -65,8 +65,13 @@ export async function readTabScreenshot({
       continue;
     }
 
+    const bytes = await object.Body.transformToByteArray();
     return {
-      body: Buffer.from(await object.Body.transformToByteArray()),
+      // Response needs an ArrayBuffer-backed view. Copy only for other backing stores.
+      body:
+        bytes.buffer instanceof ArrayBuffer
+          ? new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+          : new Uint8Array(bytes),
       // A fallback must expire soon: the saved thumbnail may arrive later.
       cacheControl:
         key === keys[0] && matchesVersion
