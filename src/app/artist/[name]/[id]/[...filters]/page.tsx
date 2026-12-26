@@ -22,7 +22,7 @@ async function Page({
   const artist = await getArtist(name, id);
   const initialTabs =
     artist && !Object.keys(query).length
-      ? await getPublicTabs(undefined, artist.id)
+      ? await getPublicTabs(undefined, artist)
       : undefined;
   return <PageClient initialArtist={artist} initialTabs={initialTabs} />;
 }
