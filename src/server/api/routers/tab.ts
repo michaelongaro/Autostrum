@@ -3,7 +3,7 @@ import { ensureSectionProgression } from "~/utils/sectionProgression";
 import { updateElapsedSecondsInSectionProgression } from "~/utils/updateElapsedSecondsInSectionProgression";
 import { DeleteObjectsCommand, S3Client } from "@aws-sdk/client-s3";
 import { getTabScreenshotObjectKeys } from "~/utils/tabScreenshotMasks";
-import type { Tab } from "~/generated/client";
+import type { Prisma, Tab } from "~/generated/client";
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
 import { serializableTransaction } from "~/server/api/transactions";
@@ -516,6 +516,24 @@ export const tabRouter = createTRPCRouter({
             id,
           );
           if (replay) return { tab: replay, prevTabVersion, replayed: true };
+
+          let artist: Prisma.TabUpdateInput["artist"];
+          if (artistId === null && artistName) {
+            artist = {
+              create: {
+                name: artistName,
+                isVerified: false,
+                totalTabs: 1,
+                totalViews: prevTabVersion.pageViews,
+              },
+            };
+          } else if (artistId !== prevTabVersion.artistId) {
+            artist =
+              artistId === null
+                ? { disconnect: true }
+                : { connect: { id: artistId } };
+          }
+
           const tab = await tx.tab
             .update({
               where: {
@@ -542,20 +560,7 @@ export const tabRouter = createTRPCRouter({
                 chords,
                 strummingPatterns,
                 tabData,
-                ...(artistId !== null
-                  ? { artist: { connect: { id: artistId } } }
-                  : artistName
-                    ? {
-                        artist: {
-                          create: {
-                            name: artistName,
-                            isVerified: false,
-                            totalTabs: 1,
-                            totalViews: prevTabVersion.pageViews,
-                          },
-                        },
-                      }
-                    : { artist: { disconnect: true } }),
+                ...(artist && { artist }),
               },
             })
             .catch((error: unknown) => {
