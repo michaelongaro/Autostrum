@@ -39,7 +39,7 @@ interface RawFtsTabResult {
   artistIsVerified: boolean | null;
   createdByUserId: string | null;
   createdByUsername: string | null;
-  rank: number;
+  totalCount: bigint;
 }
 
 export interface InfiniteQueryParams {
@@ -485,46 +485,41 @@ export const searchRouter = createTRPCRouter({
           }
           "Tab"."title" ASC, "Tab"."id" ASC`;
 
-        const selectFields = Prisma.sql`
-          "Tab"."id", "Tab"."title", "Tab"."genre",
-          "Tab"."createdAt", "Tab"."updatedAt", "Tab"."difficulty",
-          "Tab"."averageRating", "Tab"."ratingsCount",
-          "Tab"."artistId",
-          "Artist"."name" AS "artistName",
-          "Artist"."isVerified" AS "artistIsVerified",
-          "Tab"."createdByUserId",
-          "User"."username" AS "createdByUsername",
-          ${
-            tsQuery
-              ? Prisma.sql`ts_rank_cd("Tab"."searchVector", ${tsQuery})`
-              : Prisma.sql`0`
-          } AS rank
-      `;
+        const matchingTabs = Prisma.sql`
+          FROM "Tab"
+          LEFT JOIN "Artist" ON "Tab"."artistId" = "Artist"."id"
+          LEFT JOIN "User" ON "Tab"."createdByUserId" = "User"."userId"
+          ${whereClause}
+        `;
 
         const dataQuery = Prisma.sql`
-        SELECT ${selectFields}
-        FROM "Tab"
-        LEFT JOIN "Artist" ON "Tab"."artistId" = "Artist"."id"
-        LEFT JOIN "User" ON "Tab"."createdByUserId" = "User"."userId"
-        ${whereClause}
-        ${orderByClause}
-        LIMIT ${limit}
-        OFFSET ${offset};
-      `;
-
-        const countQuery = Prisma.sql`
-        SELECT COUNT(*)
-        FROM "Tab"
-        LEFT JOIN "Artist" ON "Tab"."artistId" = "Artist"."id"
-        LEFT JOIN "User" ON "Tab"."createdByUserId" = "User"."userId"
-        ${whereClause};
-      `;
+          SELECT
+            "Tab"."id", "Tab"."title", "Tab"."genre",
+            "Tab"."createdAt", "Tab"."updatedAt", "Tab"."difficulty",
+            "Tab"."averageRating", "Tab"."ratingsCount",
+            "Tab"."artistId",
+            "Artist"."name" AS "artistName",
+            "Artist"."isVerified" AS "artistIsVerified",
+            "Tab"."createdByUserId",
+            "User"."username" AS "createdByUsername",
+            COUNT(*) OVER () AS "totalCount"
+          ${matchingTabs}
+          ${orderByClause}
+          LIMIT ${limit}
+          OFFSET ${offset};
+        `;
 
         try {
-          const [rawResults, countResult] = await ctx.prisma.$transaction([
-            ctx.prisma.$queryRaw<RawFtsTabResult[]>(dataQuery),
-            ctx.prisma.$queryRaw<{ count: bigint }[]>(countQuery),
-          ]);
+          const rawResults =
+            await ctx.prisma.$queryRaw<RawFtsTabResult[]>(dataQuery);
+          let totalCount = Number(rawResults[0]?.totalCount ?? 0);
+          // An offset past the last match leaves no row to carry the window count.
+          if (rawResults.length === 0 && offset > 0) {
+            const [result] = await ctx.prisma.$queryRaw<{ count: bigint }[]>`
+              SELECT COUNT(*) ${matchingTabs}
+            `;
+            totalCount = Number(result?.count ?? 0);
+          }
 
           // Transform raw results to MinimalTabRepresentation format
           const results: MinimalTabRepresentation[] = rawResults.map((row) => ({
@@ -555,7 +550,6 @@ export const searchRouter = createTRPCRouter({
                 : null,
           }));
 
-          const totalCount = Number(countResult[0]?.count ?? 0);
           const nextPage =
             offset + results.length < totalCount ? page + 1 : null;
 
