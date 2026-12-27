@@ -36,7 +36,7 @@ export async function GET(
       width: thumbnailWidth,
     });
     if (!image) return new Response(null, { status: 404, headers: noStore });
-    return new Response(new Uint8Array(image.body), {
+    return new Response(image.body, {
       headers: {
         "Content-Type": "image/jpeg",
         "Cache-Control": image.cacheControl,
