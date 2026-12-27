@@ -660,10 +660,13 @@ export const searchRouter = createTRPCRouter({
                 skip: offset,
                 select,
               });
-          const [count, tabs] = await Promise.all([
-            ctx.prisma.tab.count({ where }),
-            pageQuery,
-          ]);
+          const tabs = await pageQuery;
+          // No lookahead row means this page reaches the exact total. An empty
+          // later page may have skipped past the end, so it still needs a count.
+          const count =
+            tabs.length <= limit && (offset === 0 || tabs.length > 0)
+              ? offset + tabs.length
+              : await ctx.prisma.tab.count({ where });
 
           let nextCursor: number | null = null;
           if (tabs.length > limit) {
