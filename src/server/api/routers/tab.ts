@@ -273,16 +273,25 @@ export const tabRouter = createTRPCRouter({
         });
 
       await serializableTransaction(ctx.prisma, async (tx) => {
-        const tab = await tx.tab.findUnique({
-          where: { id: input.tabId },
-          select: { createdByUserId: true, artistId: true },
-        });
+        const [tab] = await tx.$queryRaw<
+          {
+            createdByUserId: string | null;
+            artistId: number | null;
+            inserted: boolean;
+          }[]
+        >`
+          WITH inserted AS (
+            INSERT INTO "DailyTabView" ("userIpAddress", "tabId")
+            SELECT ${ipAddress}, id FROM "Tab" WHERE id = ${input.tabId}
+            ON CONFLICT DO NOTHING
+            RETURNING "tabId"
+          )
+          SELECT "createdByUserId", "artistId",
+            EXISTS (SELECT 1 FROM inserted) AS inserted
+          FROM "Tab" WHERE id = ${input.tabId}
+        `;
         if (!tab) throw new TRPCError({ code: "NOT_FOUND" });
-        const inserted = await tx.dailyTabView.createMany({
-          data: { userIpAddress: ipAddress, tabId: input.tabId },
-          skipDuplicates: true,
-        });
-        if (inserted.count === 0) return;
+        if (!tab.inserted) return;
         // Engagement must not invalidate an editor's baseUpdatedAt version.
         await tx.$executeRaw`UPDATE "Tab" SET "pageViews" = "pageViews" + 1 WHERE id = ${input.tabId}`;
         if (tab.createdByUserId) {
