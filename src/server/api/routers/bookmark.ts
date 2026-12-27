@@ -31,6 +31,7 @@ export const bookmarkRouter = createTRPCRouter({
           await tx.user.update({
             where: { userId: tab.createdByUserId },
             data: { totalBookmarksReceived: { increment: 1 } },
+            select: { id: true },
           });
         }
       }),
