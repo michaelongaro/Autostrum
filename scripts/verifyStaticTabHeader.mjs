@@ -26,6 +26,7 @@ for (const [engineName, engine] of [
               json:
                 name === "tab.getRatingBookmarkAndViewCount"
                   ? {
+                      createdBy: { username: "header-creator" },
                       averageRating: 4.5,
                       ratingsCount: 12,
                       userRating: null,
@@ -53,6 +54,10 @@ for (const [engineName, engine] of [
       .locator('#devVirtualizationHarness[data-ready="true"]')
       .waitFor();
     await page.getByRole("button", { name: /^Rate this tab/ }).waitFor();
+    await page
+      .locator('#mainTabComponent a[href="/user/header-creator/filters"]')
+      .getByText("header-creator", { exact: true })
+      .waitFor();
     for (const [title, artistName] of [
       ["Wish You Were Here", "Pink Floyd"],
       [

@@ -20,6 +20,7 @@ async function open(path) {
           json:
             name === "tab.getRatingBookmarkAndViewCount"
               ? {
+                  createdBy: null,
                   averageRating: 0,
                   ratingsCount: 0,
                   pageViews: 0,
