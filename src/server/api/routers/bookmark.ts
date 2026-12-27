@@ -14,20 +14,21 @@ export const bookmarkRouter = createTRPCRouter({
     .input(bookmarkInput)
     .mutation(({ input, ctx }) =>
       serializableTransaction(ctx.prisma, async (tx) => {
-        const tab = await tx.tab.findUnique({
-          where: { id: input.tabId },
-          select: { createdByUserId: true },
-        });
+        const [tab] = await tx.$queryRaw<
+          { createdByUserId: string | null; inserted: boolean }[]
+        >`
+          WITH inserted AS (
+            INSERT INTO "Bookmark" ("tabId", "tabCreatorUserId", "bookmarkedByUserId")
+            SELECT id, "createdByUserId", ${ctx.auth.userId}
+            FROM "Tab" WHERE id = ${input.tabId}
+            ON CONFLICT DO NOTHING
+            RETURNING "tabId"
+          )
+          SELECT "createdByUserId", EXISTS (SELECT 1 FROM inserted) AS inserted
+          FROM "Tab" WHERE id = ${input.tabId}
+        `;
         if (!tab) throw new TRPCError({ code: "NOT_FOUND" });
-        const added = await tx.bookmark.createMany({
-          data: {
-            tabId: input.tabId,
-            tabCreatorUserId: tab.createdByUserId,
-            bookmarkedByUserId: ctx.auth.userId,
-          },
-          skipDuplicates: true,
-        });
-        if (added.count && tab.createdByUserId) {
+        if (tab.inserted && tab.createdByUserId) {
           await tx.user.update({
             where: { userId: tab.createdByUserId },
             data: { totalBookmarksReceived: { increment: 1 } },
