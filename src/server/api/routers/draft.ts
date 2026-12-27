@@ -95,6 +95,15 @@ export const draftRouter = createTRPCRouter({
 
         const previous = await tx.tabDraft.findFirst({
           where: { id: input.id, ownerId },
+          select: {
+            lastMutationId: true,
+            deletedAt: true,
+            revision: true,
+            updatedAt: true,
+            publishedTabId: true,
+            sourceTabId: true,
+            baseUpdatedAt: true,
+          },
         });
         const isDefaultNewTab =
           input.sourceTabId === null && isDefaultTabDocument(input.document);
@@ -145,7 +154,7 @@ export const draftRouter = createTRPCRouter({
         }
 
         if (input.expectedRevision === 0) {
-          const created = await tx.tabDraft.createMany({
+          const [created] = await tx.tabDraft.createManyAndReturn({
             data: {
               id: input.id,
               ownerId,
@@ -156,29 +165,29 @@ export const draftRouter = createTRPCRouter({
               lastMutationId: input.mutationId,
             },
             skipDuplicates: true,
+            select: { revision: true, updatedAt: true },
           });
-          if (created.count !== 1) throw conflict();
-        } else {
-          const updated = await tx.tabDraft.updateMany({
-            where: {
-              id: input.id,
-              ownerId,
-              revision: input.expectedRevision,
-              deletedAt: null,
-            },
-            data: {
-              title: input.document.title,
-              document: input.document,
-              lastMutationId: input.mutationId,
-              revision: { increment: 1 },
-            },
-          });
-          if (updated.count !== 1) throw conflict();
+          if (!created) throw conflict();
+          return created;
         }
-        const saved = await tx.tabDraft.findFirstOrThrow({
-          where: { id: input.id, ownerId },
+
+        const [updated] = await tx.tabDraft.updateManyAndReturn({
+          where: {
+            id: input.id,
+            ownerId,
+            revision: input.expectedRevision,
+            deletedAt: null,
+          },
+          data: {
+            title: input.document.title,
+            document: input.document,
+            lastMutationId: input.mutationId,
+            revision: { increment: 1 },
+          },
+          select: { revision: true, updatedAt: true },
         });
-        return { revision: saved.revision, updatedAt: saved.updatedAt };
+        if (!updated) throw conflict();
+        return updated;
       });
     }),
 
