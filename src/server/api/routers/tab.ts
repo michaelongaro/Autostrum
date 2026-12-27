@@ -407,11 +407,13 @@ export const tabRouter = createTRPCRouter({
           await tx.user.update({
             where: { userId },
             data: { totalTabs: { increment: 1 } },
+            select: { id: true },
           });
           if (artistId !== null) {
             await tx.artist.update({
               where: { id: artistId },
               data: { totalTabs: { increment: 1 } },
+              select: { id: true },
             });
           }
           await finishDraftPublication(tx, input.draft, tab.id);
