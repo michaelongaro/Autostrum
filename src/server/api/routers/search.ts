@@ -640,7 +640,10 @@ export const searchRouter = createTRPCRouter({
           const pageQuery = bookmarkDateSort
             ? ctx.prisma.bookmark
                 .findMany({
-                  where: { bookmarkedByUserId, tab: where },
+                  where: {
+                    bookmarkedByUserId,
+                    tab: { ...where, bookmarks: undefined },
+                  },
                   orderBy: [
                     { createdAt: sortBy === "newest" ? "desc" : "asc" },
                     { tabId: sortBy === "newest" ? "desc" : "asc" },
