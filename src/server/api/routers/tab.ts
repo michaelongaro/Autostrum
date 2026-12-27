@@ -215,10 +215,12 @@ export const tabRouter = createTRPCRouter({
       const userId = ctx.auth.userId;
 
       const tab = await ctx.prisma.tab.findUnique({
+        relationLoadStrategy: "join",
         where: {
           id: tabId,
         },
         select: {
+          createdBy: { select: { username: true } },
           averageRating: true,
           ratingsCount: true,
           pageViews: true,
@@ -246,6 +248,7 @@ export const tabRouter = createTRPCRouter({
         tab.ratings.length > 0 ? (tab.ratings[0]?.value ?? null) : null;
 
       return {
+        createdBy: tab.createdBy,
         averageRating: tab.averageRating,
         ratingsCount: tab.ratingsCount,
         pageViews: tab.pageViews,

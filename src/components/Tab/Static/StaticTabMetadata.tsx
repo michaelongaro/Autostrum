@@ -69,10 +69,8 @@ function StaticTabMetadata() {
   const theme = useAppPreferencesStore((state) => state.theme);
   const editButtonVariant = theme === "light" ? "headerGhost" : "default";
 
-  const { data: dynamicMetadata } =
-    api.tab.getRatingBookmarkAndViewCount.useQuery(id, {
-      enabled: true,
-    });
+  const { data: dynamicMetadata, isFetching: fetchingMetadata } =
+    api.tab.getRatingBookmarkAndViewCount.useQuery(id);
 
   const { mutate: processPageView } = api.tab.processPageView.useMutation({
     onError: (e) => {
@@ -85,13 +83,9 @@ function StaticTabMetadata() {
     enabled: !!userId,
   });
 
-  // owner of tab
-  const { data: tabCreator, isFetching: fetchingTabCreator } =
-    api.user.getById.useQuery(createdByUserId!, {
-      enabled: !!createdByUserId,
-    });
-
-  const isMetaFieldsLoading = fetchingTabCreator || !dynamicMetadata;
+  const tabCreator = dynamicMetadata?.createdBy;
+  const isMetaFieldsLoading =
+    (!!createdByUserId && fetchingMetadata) || !dynamicMetadata;
 
   useEffect(() => {
     let processPageViewTimeout: NodeJS.Timeout | null = null;
