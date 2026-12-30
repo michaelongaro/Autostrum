@@ -516,7 +516,11 @@ export async function runDeadNoteAudioChecks() {
           rms(replaced.buffer, 0.41, 0.6) < 0.00001,
           `${label}: x did not choke the ringing string`,
         );
-        for (const note of [column("x", { pm: "start" }), column("x.")]) {
+        for (const note of [
+          column("x", { pm: "start" }),
+          column("x."),
+          column("x", { chordEffects: "." }),
+        ]) {
           const short = await render(instrument, [note], options);
           assert(
             rms(short.buffer, 0.27, 0.6) < 0.00001,
@@ -574,7 +578,7 @@ export async function runNoteStopAudioChecks() {
         sampleRate,
       );
       constant.getChannelData(0).fill(0.2);
-      const instrument = { buffers: { 69: constant } };
+      const instrument = { buffers: { 59: constant, 69: constant } };
       for (const holdFallback of [false, true]) {
         const { buffer } = await render(instrument, ["5"], {
           pauseAt: 0.4,
@@ -597,7 +601,48 @@ export async function runNoteStopAudioChecks() {
         assert(rms(buffer, 0.426, 0.8) === 0, "Release did not reach zero");
         results.push({ sampleRate, holdFallback, maxError });
       }
+
+      const chord = column("5", { chordEffects: "v." });
+      chord[2] = "0";
+      for (const [note, bpm, duration, fade] of [
+        ["5.", 120, 0.32, 0.1],
+        ["5.", 960, 0.06, 0.025],
+        [chord, 120, 0.32, 0.1],
+      ]) {
+        const { buffer, guitarStarts } = await render(instrument, [note], {
+          bpm,
+          sampleRate,
+          duration: 0.6,
+        });
+        const starts = guitarStarts.map(({ time }) => time);
+        assert(
+          starts.length === (note === chord ? 2 : 1),
+          "Missing staccato strings",
+        );
+        const samples = buffer.getChannelData(0);
+        let maxError = 0;
+        for (
+          let frame = Math.ceil((starts[0] + duration - fade) * sampleRate);
+          frame < samples.length;
+          frame++
+        ) {
+          const expected = starts.reduce((level, start) => {
+            const elapsed = frame / sampleRate - (start + duration - fade);
+            const progress = Math.max(0, Math.min(elapsed / fade, 1));
+            return level + 0.18 * (0.5 + 0.5 * Math.cos(Math.PI * progress));
+          }, 0);
+          maxError = Math.max(maxError, Math.abs(samples[frame] - expected));
+        }
+        // The envelope uses linear segments to approximate the cosine.
+        assert(maxError < 0.004, `Staccato fade error: ${maxError}`);
+        assert(
+          rms(buffer, starts.at(-1) + duration + 0.001, 0.6) === 0,
+          "Staccato fade did not reach zero",
+        );
+      }
     }
+    const staccatoChord = column("", { chordEffects: "v." });
+    staccatoChord.splice(1, 6, "0", "0", "0", "2", "2", "0");
     for (const name of [
       "acoustic_guitar_nylon",
       "acoustic_guitar_steel",
@@ -606,6 +651,26 @@ export async function runNoteStopAudioChecks() {
     ]) {
       for (const format of ["ogg", "mp3"]) {
         const instrument = await loadInstrument(decodeContext, name, format);
+        for (const [label, note] of [
+          ["note", "5."],
+          ["chord", staccatoChord],
+        ]) {
+          const { buffer, guitarStarts } = await render(instrument, [note], {
+            duration: 0.6,
+          });
+          const firstPick = guitarStarts[0].time;
+          const lastPick = guitarStarts.at(-1).time;
+          const attack = rms(buffer, firstPick + 0.014, firstPick + 0.044);
+          const tail = rms(buffer, lastPick + 0.258, lastPick + 0.278);
+          assert(
+            attack > 0 && tail >= 0.1 * attack,
+            `${name}-${format}: staccato ${label} tail is too quiet`,
+          );
+          assert(
+            rms(buffer, lastPick + 0.321, 0.6) === 0,
+            `${name}-${format}: staccato ${label} rings beyond the fade`,
+          );
+        }
         const faded = await render(instrument, ["5~", "7~", "9"], {
           pauseAt: 0.4,
           duration: 1.5,
@@ -1169,7 +1234,7 @@ export async function runAudioChecks() {
         `${name}-${format}: palm mute sustains too long`,
       );
       assert(
-        rms(short.buffer, 0.4, 0.5) < 0.00001,
+        rms(short.buffer, 0.414, 0.5) < 0.00001,
         `${name}-${format}: staccato sustains too long`,
       );
       assert(

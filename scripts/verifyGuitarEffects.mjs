@@ -518,12 +518,21 @@ test("Palm mutes retain delayed sample attacks without shifting ordinary picks",
   assert.ok(muted.stoppedAt < 0.55);
 });
 
-test("Staccato duration follows note spacing, including legato notes", () => {
-  for (const bpm of [60, 240]) {
+test("A staccato legato note fades out on the original sample", () => {
+  for (const [bpm, duration] of [
+    [60, 0.32],
+    [240, 0.2125],
+  ]) {
     const env = setup();
     phrase(env, ["5h", "7."], { bpm });
     assert.equal(sampleNodes(env).length, 1);
-    assert.ok(sampleNodes(env)[0].stoppedAt <= 0.2 + 60 / bpm + 0.233);
+    const stopAt = 0.2 + 60 / bpm + duration;
+    const events = env.nodes.find((node) => node.kind === "gain").gain.events;
+    assert.ok(Math.abs(sampleNodes(env)[0].stoppedAt - stopAt) < 1e-6);
+    const release = events.findLast((event) => event.kind === "set");
+    assert.ok(Math.abs(release.time - (stopAt - 0.1)) < 1e-6);
+    assert.ok(release.value > 0);
+    assert.equal(events.at(-1).value, 0);
   }
 });
 test("Accents cannot compound into increasing gain across a legato chain", () => {
@@ -1061,7 +1070,11 @@ test("Staccato and pause still gate fixed-rate palm damping, including the hold 
       };
     }
     phrase(env, [column("0.", { pm: "start" })], { bpm: 960 });
-    assert.ok(sampleNodes(env)[0].stoppedAt <= 0.247001);
+    assert.ok(sampleNodes(env)[0].stoppedAt <= 0.260001);
+    const events = env.nodes.find((node) => node.kind === "gain").gain.events;
+    const release = events.findLast((event) => event.kind === "set");
+    assert.ok(Math.abs(release.time - 0.235) < 1e-6);
+    assert.equal(events.at(-1).value, 0);
     stopActivePlaybackStrings(env.strings, 0.21);
     assert.ok(sampleNodes(env)[0].stoppedAt <= 0.235001);
   }

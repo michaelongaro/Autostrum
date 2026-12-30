@@ -336,7 +336,7 @@ function scheduleNoteColumn({
             currColumn[7]?.includes(">") ||
             currColumn[stringIdx]?.includes(">"),
           ),
-          staccato: currColumn[stringIdx]?.includes("."),
+          staccato: currColumn[7]?.includes(".") || currNote.includes("."),
           palmMuted: Boolean(palmMute?.strings.includes(adjustedStringIdx)),
           startTime: noteStartTime,
           pickStrength,

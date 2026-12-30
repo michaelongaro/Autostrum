@@ -57,7 +57,9 @@ type Voice = {
 };
 
 const SILENCE = 0.0001;
+const SUSTAIN_SECONDS = 3;
 const RELEASE_SECONDS = 0.012;
+const MAX_STACCATO_FADE_SECONDS = 0.1;
 const STOP_RELEASE_SECONDS = 0.025;
 const MAX_LEGATO_SAMPLE_GAIN = 3;
 const MAX_PICK_GAIN_DB = 0.5;
@@ -462,6 +464,43 @@ function transitionPitch(
   }
 }
 
+function finishEnvelope(
+  voice: Voice,
+  releaseAt: number,
+  stopAt = releaseAt + RELEASE_SECONDS,
+) {
+  ramp(voice.gain.gain, voice.gainPoints, 0, stopAt);
+  voice.releaseAt = releaseAt;
+  voice.stopAt = stopAt;
+  voice.stopSource(stopAt);
+}
+
+function applyStaccato(voice: Voice, time: number, interval: number) {
+  const sustain = clamp(interval * 0.45, 0.035, 0.22);
+  const fade = clamp(
+    interval * 0.4,
+    RELEASE_SECONDS,
+    MAX_STACCATO_FADE_SECONDS,
+  );
+  const releaseAt = Math.min(voice.releaseAt, time + sustain);
+  const stopAt = Math.min(voice.stopAt, time + sustain + fade);
+  if (releaseAt === voice.releaseAt && stopAt === voice.stopAt) return;
+
+  const level = holdAt(voice.gain.gain, voice.gainPoints, releaseAt);
+  // Approximate a raised cosine with ramps so the fade eases in and out and
+  // can still be interrupted using the voice's existing automation history.
+  for (let step = 1; step < 8; step++) {
+    const progress = step / 8;
+    ramp(
+      voice.gain.gain,
+      voice.gainPoints,
+      level * (0.5 + 0.5 * Math.cos(Math.PI * progress)),
+      releaseAt + (stopAt - releaseAt) * progress,
+    );
+  }
+  finishEnvelope(voice, releaseAt, stopAt);
+}
+
 function shapeEnvelope(
   voice: Voice,
   time: number,
@@ -486,10 +525,7 @@ function shapeEnvelope(
   } else {
     ramp(voice.gain.gain, voice.gainPoints, level, time + duration);
   }
-  ramp(voice.gain.gain, voice.gainPoints, 0, time + duration + RELEASE_SECONDS);
-  voice.releaseAt = time + duration;
-  voice.stopAt = voice.releaseAt + RELEASE_SECONDS;
-  voice.stopSource(voice.stopAt);
+  finishEnvelope(voice, time + duration);
 }
 
 function instrumentName(voice: Voice) {
@@ -505,9 +541,14 @@ function shapePalmEnvelope(
   profile: PalmMuteProfile,
   level: number,
   attack: number,
-  deadline = Infinity,
+  ending?: Pick<Voice, "releaseAt" | "stopAt">,
 ) {
-  const releaseAt = Math.min(time + attack + profile.duration, deadline);
+  const naturalReleaseAt = time + attack + profile.duration;
+  const releaseAt = Math.min(naturalReleaseAt, ending?.releaseAt ?? Infinity);
+  const stopAt = Math.min(
+    naturalReleaseAt + RELEASE_SECONDS,
+    ending?.stopAt ?? Infinity,
+  );
   holdAt(voice.gain.gain, voice.gainPoints, time);
   ramp(
     voice.gain.gain,
@@ -535,10 +576,7 @@ function shapePalmEnvelope(
     level * Math.exp(-Math.max(0, releaseAt - time - attack) / profile.decay),
     releaseAt,
   );
-  ramp(voice.gain.gain, voice.gainPoints, 0, releaseAt + RELEASE_SECONDS);
-  voice.releaseAt = releaseAt;
-  voice.stopAt = releaseAt + RELEASE_SECONDS;
-  voice.stopSource(voice.stopAt);
+  finishEnvelope(voice, releaseAt, stopAt);
   voice.damping = profile;
 }
 
@@ -726,7 +764,7 @@ export function applyPalmMuteContact(
         contact.depth,
       );
       const level = valueAt(voice.gainPoints, time);
-      shapePalmEnvelope(voice, time, profile, level, 0, voice.releaseAt);
+      shapePalmEnvelope(voice, time, profile, level, 0, voice);
       shapePalmTone(voice, time, profile, false);
       voice.palmContactDepth = contact.depth;
     } else if (!covered && voice.palmContactDepth !== undefined) {
@@ -759,7 +797,7 @@ function applyVibrato(voice: Voice, time: number, interval: number) {
   oscillator.connect(depth);
   depth.connect(voice.source.detune);
   oscillator.start(startTime);
-  oscillator.stop(voice.releaseAt + RELEASE_SECONDS);
+  oscillator.stop(voice.stopAt);
   trackModulator(voice, oscillator, depth, depthPoints, voice.stopAt);
   if (!nylon) {
     // Fretted steel/electric vibrato bends up and returns to pitch. Classical
@@ -773,7 +811,7 @@ function applyVibrato(voice: Voice, time: number, interval: number) {
     bias.connect(biasDepth);
     biasDepth.connect(voice.source.detune);
     bias.start(startTime);
-    bias.stop(voice.releaseAt + RELEASE_SECONDS);
+    bias.stop(voice.stopAt);
     trackModulator(voice, bias, biasDepth, biasPoints, voice.stopAt);
   }
 }
@@ -896,9 +934,6 @@ export function playGuitarNote(
     transitionEnd = pitchStart + duration;
   }
 
-  let duration = 3;
-  if (effects.includes("."))
-    duration = Math.min(duration, clamp(interval * 0.45, 0.035, 0.22));
   const accent = effects.includes(">") ? 1.22 : 1;
   if (tetheredLegato && !palmMuted && !voice.damping) {
     voice.sampleGain = clamp(
@@ -935,7 +970,6 @@ export function playGuitarNote(
       legato ? 0 : hit,
       accent > 1,
     );
-    const deadline = effects.includes(".") ? time + duration : Infinity;
     if (!legato) {
       shapePalmEnvelope(
         voice,
@@ -943,7 +977,6 @@ export function playGuitarNote(
         profile,
         level * profile.level,
         profile.attack,
-        deadline,
       );
       shapePalmTone(voice, time, profile, true);
     } else if (incomingEffect === "h" || incomingEffect === "p") {
@@ -959,7 +992,6 @@ export function playGuitarNote(
           profile,
           Math.min(level, remaining + excitation),
           0.006,
-          deadline,
         );
         if (!reuse) shapePalmTone(voice, time, profile, false);
       } else {
@@ -968,7 +1000,7 @@ export function playGuitarNote(
         shapeEnvelope(
           voice,
           time,
-          duration,
+          SUSTAIN_SECONDS,
           Math.min(level, remaining + excitation),
           false,
           0.006,
@@ -979,21 +1011,22 @@ export function playGuitarNote(
       // Sliding/holding/releasing a bend preserves the remaining decay and
       // deadline. Retune its tone without opening the attack bands again.
       retunePalmTone(voice, time, profile);
-      if (deadline < voice.releaseAt) {
-        holdAt(voice.gain.gain, voice.gainPoints, deadline);
-        ramp(voice.gain.gain, voice.gainPoints, 0, deadline + RELEASE_SECONDS);
-        voice.releaseAt = deadline;
-        voice.stopAt = deadline + RELEASE_SECONDS;
-        voice.stopSource(voice.stopAt);
-      }
       voice.damping = profile;
     }
     voice.palmContactDepth = palmMuted ? depth : undefined;
     if (!palmMuted) releasePalmTone(voice, time);
   } else {
-    shapeEnvelope(voice, time, duration, level, false, legato ? 0.006 : 0.003);
+    shapeEnvelope(
+      voice,
+      time,
+      SUSTAIN_SECONDS,
+      level,
+      false,
+      legato ? 0.006 : 0.003,
+    );
     releasePalmTone(voice, time);
   }
+  if (effects.includes(".")) applyStaccato(voice, time, interval);
   if (args.pickStrength !== undefined && !legato && !palmMuted) {
     const allowPitchGlide =
       args.singleNote === true &&
