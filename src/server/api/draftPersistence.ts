@@ -1,5 +1,5 @@
 import { TRPCError } from "@trpc/server";
-import type { Prisma } from "~/generated/client";
+import type { Prisma, Tab } from "~/generated/client";
 import type { DraftReference } from "~/utils/tabDocument";
 
 /** Runs in the publication transaction, so a late autosave cannot revive a draft. */
@@ -7,14 +7,15 @@ export async function claimDraftForPublication(
   tx: Prisma.TransactionClient,
   reference: DraftReference | undefined,
   ownerId: string,
-  sourceTabId: number | null,
+  source: Pick<Tab, "id" | "updatedAt" | "createdByUserId"> | null,
 ) {
   if (!reference) return null;
 
   const draft = await tx.tabDraft.findFirst({
     where: { id: reference.id, ownerId },
+    select: { sourceTabId: true, publishedTabId: true, baseUpdatedAt: true },
   });
-  if (draft?.sourceTabId !== sourceTabId) {
+  if (draft?.sourceTabId !== (source?.id ?? null)) {
     throw new TRPCError({ code: "NOT_FOUND", message: "Draft not found." });
   }
 
@@ -26,21 +27,16 @@ export async function claimDraftForPublication(
     if (tab) return tab;
   }
 
-  if (sourceTabId !== null) {
-    const original = await tx.tab.findFirst({
-      where: { id: sourceTabId, createdByUserId: ownerId },
-      select: { updatedAt: true },
+  if (
+    source !== null &&
+    (source.createdByUserId !== ownerId ||
+      source.updatedAt.getTime() !== draft.baseUpdatedAt?.getTime())
+  ) {
+    throw new TRPCError({
+      code: "CONFLICT",
+      message:
+        "The published tab changed. Recover your draft as a new tab or reload the latest published version.",
     });
-    if (
-      !original ||
-      original.updatedAt.getTime() !== draft.baseUpdatedAt?.getTime()
-    ) {
-      throw new TRPCError({
-        code: "CONFLICT",
-        message:
-          "The published tab changed. Recover your draft as a new tab or reload the latest published version.",
-      });
-    }
   }
 
   const claimed = await tx.tabDraft.updateMany({

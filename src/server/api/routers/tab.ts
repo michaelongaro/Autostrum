@@ -508,6 +508,7 @@ export const tabRouter = createTRPCRouter({
               id,
             },
             select: {
+              id: true,
               updatedAt: true,
               artistId: true,
               pageViews: true, // used to update the artist's totalViews
@@ -524,7 +525,7 @@ export const tabRouter = createTRPCRouter({
             tx,
             input.draft,
             ctx.auth.userId,
-            id,
+            prevTabVersion,
           );
           if (replay) return { tab: replay, prevTabVersion, replayed: true };
 
