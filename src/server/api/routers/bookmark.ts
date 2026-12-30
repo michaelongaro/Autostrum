@@ -41,25 +41,15 @@ export const bookmarkRouter = createTRPCRouter({
     .input(bookmarkInput)
     .mutation(({ input, ctx }) =>
       serializableTransaction(ctx.prisma, async (tx) => {
-        const bookmark = await tx.bookmark.findUnique({
-          where: {
-            bookmarkedByUserId_tabId: {
-              tabId: input.tabId,
-              bookmarkedByUserId: ctx.auth.userId,
-            },
-          },
-          select: { tabCreatorUserId: true },
-        });
-        if (!bookmark) return;
-        await tx.bookmark.delete({
-          where: {
-            bookmarkedByUserId_tabId: {
-              tabId: input.tabId,
-              bookmarkedByUserId: ctx.auth.userId,
-            },
-          },
-        });
-        if (bookmark.tabCreatorUserId) {
+        const [bookmark] = await tx.$queryRaw<
+          { tabCreatorUserId: string | null }[]
+        >`
+          DELETE FROM "Bookmark"
+          WHERE "bookmarkedByUserId" = ${ctx.auth.userId}
+            AND "tabId" = ${input.tabId}
+          RETURNING "tabCreatorUserId"
+        `;
+        if (bookmark?.tabCreatorUserId != null) {
           await tx.user.update({
             where: { userId: bookmark.tabCreatorUserId },
             data: { totalBookmarksReceived: { decrement: 1 } },
