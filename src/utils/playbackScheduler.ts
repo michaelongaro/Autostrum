@@ -2,10 +2,14 @@ import type Soundfont from "soundfont-player";
 import type { FullNoteLengths } from "~/stores/TabStore";
 import { noteLengthMultipliers } from "~/utils/noteLengthMultipliers";
 import {
-  playNoteColumn,
+  scheduleNoteColumn,
   stopActivePlaybackStrings,
 } from "~/utils/playGeneratedAudioHelpers";
-import { createPlaybackMetronome } from "~/utils/playbackMetronome";
+import {
+  beatsUntilNextEntry,
+  createPlaybackMetronome,
+  type PlaybackBeatEntry,
+} from "~/utils/playbackMetronome";
 
 export const PLAYBACK_SCHEDULE_LOOKAHEAD_SECONDS = 2.0;
 
@@ -120,55 +124,6 @@ export function buildPlaybackTimeline({
   return entries;
 }
 
-function getEntryCompletionTime(
-  entry: PlaybackTimelineEntry,
-  previousCompletionTime: number,
-): number {
-  if (entry.startTime !== null) {
-    return entry.startTime + entry.duration;
-  }
-
-  return previousCompletionTime;
-}
-
-function getActiveChordIndexForTime(
-  timeline: PlaybackTimelineEntry[],
-  now: number,
-  timelineAnchorTime: number,
-): number | null {
-  if (timeline.length === 0) return null;
-
-  let previousCompletionTime = timelineAnchorTime;
-  let activeChordIndex = timeline[0]!.chordIndex;
-
-  for (const entry of timeline) {
-    if (entry.startTime !== null) {
-      if (entry.startTime <= now) {
-        activeChordIndex = entry.chordIndex;
-        previousCompletionTime = entry.startTime + entry.duration;
-        continue;
-      }
-
-      break;
-    }
-
-    const completionTime = getEntryCompletionTime(
-      entry,
-      previousCompletionTime,
-    );
-
-    if (completionTime <= now) {
-      activeChordIndex = entry.chordIndex;
-      previousCompletionTime = completionTime;
-      continue;
-    }
-
-    break;
-  }
-
-  return activeChordIndex;
-}
-
 export function sleepUntilAudioTime(
   audioContext: AudioContext,
   targetTime: number,
@@ -210,8 +165,6 @@ export interface RunPlaybackSchedulerArgs {
     Soundfont.Player | AudioBufferSourceNode | undefined
   )[];
   scheduledNodes?: { stop(when?: number): void }[];
-  playbackSessionId: number;
-  editing: boolean;
   isSessionValid: () => boolean;
   getState: () => {
     breakOnNextChord: boolean;
@@ -223,7 +176,6 @@ export interface RunPlaybackSchedulerArgs {
     requestedPlaybackSpeed: number;
   };
   setState: (partial: Record<string, unknown>) => void;
-  resetAudioRangeToStart: (mode: "editing" | "playback") => void;
   clearBreakOnNextChord: () => void;
 }
 
@@ -245,191 +197,94 @@ export async function runPlaybackScheduler({
   isSessionValid,
   getState,
   setState,
-  resetAudioRangeToStart,
   clearBreakOnNextChord,
-  editing,
 }: RunPlaybackSchedulerArgs): Promise<void> {
-  // clamp a stale resume index so we never start past the end of the tab,
-  // which would otherwise produce an empty timeline
-  const safeStartChordIndex =
-    startChordIndex >= adjChordCount || startChordIndex < 0
-      ? 0
-      : startChordIndex;
-
-  let timeline = buildPlaybackTimeline({
+  const cycle = buildPlaybackTimeline({
     compiledChords,
-    fromChordIndex: safeStartChordIndex,
-    adjChordCount,
-    playbackSpeed,
-    startTime: playbackStartTime,
+    fromChordIndex: 0,
+    adjChordCount: compiledChords.length,
+    playbackSpeed: 1,
+    startTime: 0,
     loopDelayChordCount,
   });
-
-  let scheduledIndex = 0;
-  let processedIndex = 0;
-  let lastCompletionTime = playbackStartTime;
-  let timelineAnchorTime = playbackStartTime;
-  let segmentEndTime = playbackStartTime;
-  let lastReportedChordIndex = getState().currentChordIndex;
-  let scheduledPlaybackSpeed = playbackSpeed;
-  let appliedPlaybackSpeed = playbackSpeed;
-  const speedChanges: { time: number; speed: number }[] = [];
-
-  for (const entry of timeline) {
-    if (entry.startTime !== null) {
-      segmentEndTime = entry.startTime + entry.duration;
-    }
-  }
-
-  const metronome = createPlaybackMetronome({
-    audioContext,
-    destination: masterVolumeGainNode,
-    timeline,
-    repeatTimeline: buildPlaybackTimeline({
-      compiledChords,
-      fromChordIndex: 0,
-      adjChordCount,
-      playbackSpeed,
-      startTime: 0,
-      loopDelayChordCount,
-    }),
-  });
-  // One cancellation handle per session; finished clicks remove themselves.
-  scheduledNodes?.push(metronome);
-
-  const maybeUpdateCurrentChordIndex = (nextChordIndex: number | null) => {
-    if (nextChordIndex === null || nextChordIndex === lastReportedChordIndex) {
-      return;
-    }
-
-    lastReportedChordIndex = nextChordIndex;
-    setState({ currentChordIndex: nextChordIndex });
-  };
-
-  const stopAllScheduledAudio = () => {
-    if (scheduledNodes) {
-      for (const node of scheduledNodes) {
-        try {
-          node.stop();
-        } catch {
-          // node may have already finished/been stopped
-        }
-      }
-      scheduledNodes.length = 0;
-    }
-
-    stopActivePlaybackStrings(
-      currentlyPlayingStrings,
-      audioContext.currentTime,
-    );
-  };
+  const hasDuration = cycle.some((entry) => entry.startTime !== null);
 
   const stopPlaybackState = () => {
     const { audioMetadata } = getState();
     setState({
       currentChordIndex: 0,
       playbackStartedAtAudioTime: null,
-      audioMetadata: {
-        ...audioMetadata,
-        playing: false,
-      },
+      audioMetadata: { ...audioMetadata, playing: false },
     });
   };
+
+  if (!hasDuration || adjChordCount <= 0) {
+    stopPlaybackState();
+    return;
+  }
+
+  let nextChordIndex =
+    startChordIndex >= 0 && startChordIndex < adjChordCount
+      ? startChordIndex
+      : 0;
+  let nextStartTime = playbackStartTime;
+  let reportedChordIndex = getState().currentChordIndex;
+  let appliedSpeed = playbackSpeed;
+  let nextBeat = 0;
+  let metronome: ReturnType<typeof createPlaybackMetronome> | undefined;
+  let metronomeEnabled = false;
+
+  // Retain only the queued notes and the currently audible column. Advancing
+  // the read cursor visits each entry once, even near the end of a long tab.
+  const pending: (PlaybackBeatEntry & { chordIndex: number; speed: number })[] =
+    [];
+  let activeIndex = 0;
 
   try {
     while (isSessionValid()) {
       const now = audioContext.currentTime;
       const horizon = now + PLAYBACK_SCHEDULE_LOOKAHEAD_SECONDS;
       const state = getState();
-      const requestedSpeed = state.requestedPlaybackSpeed;
-      if (
-        Number.isFinite(requestedSpeed) &&
-        requestedSpeed > 0 &&
-        requestedSpeed !== scheduledPlaybackSpeed
-      ) {
-        // Never cancel/retrigger a buffered guitar voice: later notes may
-        // already have scheduled releases or legato changes on that voice.
-        // Change tempo at the first note that has not been sent to Web Audio.
-        const nextEntry = timeline
-          .slice(scheduledIndex)
-          .find((entry) => entry.startTime !== null);
-        const changeTime = nextEntry?.startTime ?? segmentEndTime;
-        const durationRatio = scheduledPlaybackSpeed / requestedSpeed;
-        for (let index = scheduledIndex; index < timeline.length; index++) {
-          const entry = timeline[index]!;
-          if (entry.startTime !== null) {
-            entry.startTime =
-              changeTime + (entry.startTime - changeTime) * durationRatio;
-          }
-          entry.duration *= durationRatio;
-          entry.effectiveBpm /= durationRatio;
-          entry.metronomeBpm /= durationRatio;
-        }
-        segmentEndTime =
-          changeTime + (segmentEndTime - changeTime) * durationRatio;
-        metronome.changeSpeed(changeTime, durationRatio);
-        const pendingChange = speedChanges.at(-1);
-        if (pendingChange?.time === changeTime) {
-          pendingChange.speed = requestedSpeed;
-        } else {
-          speedChanges.push({ time: changeTime, speed: requestedSpeed });
-        }
-        scheduledPlaybackSpeed = requestedSpeed;
-      }
-
-      let appliedSpeed: number | undefined;
-      while (speedChanges[0] && speedChanges[0].time <= now) {
-        appliedSpeed = speedChanges.shift()!.speed;
-      }
-      if (appliedSpeed !== undefined && appliedSpeed !== appliedPlaybackSpeed) {
-        appliedPlaybackSpeed = appliedSpeed;
-        const activeIndex = getActiveChordIndexForTime(
-          timeline,
-          now,
-          timelineAnchorTime,
-        );
-        const activeEntry = timeline.find(
-          (entry) => entry.chordIndex === activeIndex,
-        );
-        // At the loop endpoint the next iteration reanchors to chord zero.
-        const atLoopEnd = now >= segmentEndTime;
-        lastReportedChordIndex = atLoopEnd ? 0 : (activeIndex ?? 0);
-        setState({
-          playbackSpeed: appliedSpeed,
-          currentChordIndex: lastReportedChordIndex,
-          playbackStartedAtAudioTime: atLoopEnd
-            ? segmentEndTime
-            : (activeEntry?.startTime ?? now),
-        });
-      }
-      metronome.schedule(
-        state.showPlaybackModal &&
-          state.audioMetadata.playing &&
-          state.playbackMetronomeEnabled,
+      const repeat =
         (state.looping || state.showPlaybackModal) &&
-          state.audioMetadata.playing,
-      );
+        state.audioMetadata.playing;
+      const requestedSpeed = state.requestedPlaybackSpeed;
+      const speed =
+        Number.isFinite(requestedSpeed) && requestedSpeed > 0
+          ? requestedSpeed
+          : appliedSpeed;
 
-      if (now < segmentEndTime) {
-        maybeUpdateCurrentChordIndex(
-          getActiveChordIndexForTime(timeline, now, timelineAnchorTime),
-        );
-      }
-
-      // schedule everything inside the lookahead window
-      while (scheduledIndex < timeline.length && isSessionValid()) {
-        const entry = timeline[scheduledIndex]!;
-
-        if (entry.startTime !== null && entry.startTime > horizon) {
-          break;
+      // The same lookahead covers the end of one pass and the start of the
+      // next, including loops shorter than the lookahead itself.
+      while (nextStartTime <= horizon && isSessionValid()) {
+        if (nextChordIndex >= adjChordCount) {
+          if (!repeat) break;
+          nextChordIndex = 0;
         }
 
-        if (entry.startTime !== null && entry.currColumn.length > 0) {
-          void playNoteColumn({
+        const entry = cycle[nextChordIndex % cycle.length]!;
+        const duration = entry.duration / speed;
+        const secondsPerBeat = 60 / (entry.metronomeBpm * speed);
+        const time = nextStartTime;
+        nextStartTime += duration;
+
+        pending.push({
+          chordIndex: nextChordIndex,
+          time,
+          endTime: nextStartTime,
+          speed,
+          beatsUntilClick: nextBeat,
+          secondsPerBeat,
+        });
+
+        if (duration > 0) {
+          nextBeat = beatsUntilNextEntry(nextBeat, duration / secondsPerBeat);
+
+          scheduleNoteColumn({
             tuning,
             capo,
-            bpm: entry.effectiveBpm,
-            targetStartTime: entry.startTime,
+            bpm: entry.effectiveBpm * speed,
+            targetStartTime: time,
             variationSeed: startLoopIndex + entry.adjChordIndex,
             thirdPrevColumn: entry.thirdPrevColumn,
             secondPrevColumn: entry.secondPrevColumn,
@@ -443,116 +298,84 @@ export async function runPlaybackScheduler({
             scheduledNodes,
           });
         }
-
-        scheduledIndex++;
+        nextChordIndex++;
       }
 
-      // process ALL entries that have completed by `now` (not just one),
-      // so we recover immediately after background-tab timer throttling
-      while (processedIndex < timeline.length && isSessionValid()) {
-        const entry = timeline[processedIndex]!;
-        const completionTime = getEntryCompletionTime(
-          entry,
-          lastCompletionTime,
-        );
-
-        if (now < completionTime) break;
-
-        const { breakOnNextChord } = getState();
-
-        if (breakOnNextChord) {
-          clearBreakOnNextChord();
-          // silence audio already scheduled within the lookahead window,
-          // otherwise up to a second of notes keeps playing after "pause"
-          stopAllScheduledAudio();
-          return;
-        }
-
-        if (entry.isLastInCompiledSequence) {
-          resetAudioRangeToStart(editing ? "editing" : "playback");
-        }
-
-        lastCompletionTime = completionTime;
-        processedIndex++;
-      }
-
-      if (processedIndex >= timeline.length) {
-        const lastEntry = timeline[timeline.length - 1];
-        const { looping, showPlaybackModal, audioMetadata } = getState();
-
-        // empty timeline (e.g. empty compiledChords): make sure we don't
-        // leave the UI stuck in a "playing" state
-        if (!lastEntry) {
-          stopPlaybackState();
-          return;
-        }
-
-        if (
-          lastEntry.chordIndex === adjChordCount - 1 &&
-          (looping || showPlaybackModal) &&
-          audioMetadata.playing &&
-          isSessionValid()
-        ) {
-          maybeUpdateCurrentChordIndex(0);
-
-          timeline = buildPlaybackTimeline({
-            compiledChords,
-            fromChordIndex: 0,
-            adjChordCount,
-            playbackSpeed: scheduledPlaybackSpeed,
-            startTime: segmentEndTime,
-            loopDelayChordCount,
-          });
-
-          scheduledIndex = 0;
-          processedIndex = 0;
-          lastCompletionTime = segmentEndTime;
-          timelineAnchorTime = segmentEndTime;
-
-          for (const entry of timeline) {
-            if (entry.startTime !== null) {
-              segmentEndTime = entry.startTime + entry.duration;
+      const previouslyActive = pending[activeIndex];
+      if (
+        state.breakOnNextChord &&
+        previouslyActive &&
+        now >= previouslyActive.endTime
+      ) {
+        clearBreakOnNextChord();
+        if (scheduledNodes) {
+          for (const node of scheduledNodes) {
+            try {
+              node.stop();
+            } catch {
+              // The node may have finished already.
             }
           }
-
-          continue;
+          scheduledNodes.length = 0;
         }
-
-        if (lastEntry.chordIndex === adjChordCount - 1 && !looping) {
-          stopPlaybackState();
-        }
-
+        stopActivePlaybackStrings(currentlyPlayingStrings, now);
         return;
       }
 
-      const nextUnscheduledEntry = timeline[scheduledIndex];
-      const nextUnprocessedEntry = timeline[processedIndex];
-
-      let wakeTime = now + MIN_SCHEDULER_SLEEP_SECONDS;
-
-      if (nextUnscheduledEntry && nextUnscheduledEntry.startTime !== null) {
-        const scheduleWake =
-          nextUnscheduledEntry.startTime - PLAYBACK_SCHEDULE_LOOKAHEAD_SECONDS;
-        wakeTime = Math.min(wakeTime, scheduleWake);
+      if (!repeat && nextChordIndex === adjChordCount && now >= nextStartTime) {
+        stopPlaybackState();
+        return;
       }
 
-      if (nextUnprocessedEntry) {
-        const processWake = getEntryCompletionTime(
-          nextUnprocessedEntry,
-          lastCompletionTime,
+      while (
+        pending[activeIndex + 1] &&
+        pending[activeIndex + 1]!.time <= now
+      ) {
+        activeIndex++;
+      }
+      const active = pending[activeIndex];
+      if (active && active.time <= now) {
+        if (active.speed !== appliedSpeed) {
+          appliedSpeed = active.speed;
+          reportedChordIndex = active.chordIndex;
+          setState({
+            playbackSpeed: active.speed,
+            currentChordIndex: active.chordIndex,
+            playbackStartedAtAudioTime: active.time,
+          });
+        } else if (active.chordIndex !== reportedChordIndex) {
+          reportedChordIndex = active.chordIndex;
+          setState({ currentChordIndex: active.chordIndex });
+        }
+      }
+
+      const enableMetronome =
+        state.showPlaybackModal &&
+        state.audioMetadata.playing &&
+        state.playbackMetronomeEnabled;
+      if (enableMetronome) {
+        metronome ??= createPlaybackMetronome(
+          audioContext,
+          masterVolumeGainNode,
         );
-        wakeTime = Math.min(wakeTime, processWake);
+        metronome.schedule(pending, activeIndex);
+      } else if (metronomeEnabled) {
+        metronome?.stop();
       }
+      metronomeEnabled = enableMetronome;
 
-      wakeTime = Math.max(now + MIN_SCHEDULER_SLEEP_SECONDS, wakeTime);
+      if (activeIndex >= 64) {
+        pending.splice(0, activeIndex);
+        activeIndex = 0;
+      }
 
       await sleepUntilAudioTime(
         audioContext,
-        wakeTime,
+        now + MIN_SCHEDULER_SLEEP_SECONDS,
         () => !isSessionValid(),
       );
     }
   } finally {
-    metronome.stop();
+    metronome?.stop();
   }
 }

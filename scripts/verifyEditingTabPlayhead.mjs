@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const BASE = process.argv[2] ?? "http://127.0.0.1:3000";
+const BASE = process.argv[2] ?? "http://localhost:3000";
 const ARTIFACT_DIR = "/opt/cursor/artifacts/playhead-verify";
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
@@ -96,12 +96,18 @@ const page = await context.newPage();
 const pageErrors = [];
 page.on("pageerror", (err) => pageErrors.push(err.message));
 
-await page.addInitScript((data) => {
-  localStorage.setItem("autostrum-tabData", JSON.stringify(data));
-}, draft);
-
 await page.goto(`${BASE}/create`, { waitUntil: "networkidle" });
+await page.locator("#title").waitFor();
+await page.evaluate((data) => {
+  window.__AUTOSTRUM_GET_TAB_STORE__().importDocument(data);
+}, draft);
+await page.waitForFunction(() =>
+  Boolean(
+    window.__AUTOSTRUM_GET_TAB_STORE__().currentlyPlayingMetadata?.length,
+  ),
+);
 
+await page.locator("[data-editing-tab-staff]").first().scrollIntoViewIfNeeded();
 const firstChordLocator = page.locator("#section0-subSection0-chord0");
 await firstChordLocator.waitFor({ timeout: 20000 });
 
@@ -190,7 +196,8 @@ const playingState = await page.evaluate(() => {
   );
   return {
     audioButtonCount: audioBtns.length,
-    htmlHasPause: document.body.innerHTML.includes("PauseIcon") ||
+    htmlHasPause:
+      document.body.innerHTML.includes("PauseIcon") ||
       !!document.querySelector('[class*="pause" i]'),
   };
 });
@@ -223,11 +230,17 @@ for (let i = 0; i < 12; i++) {
       y: rect.top - staffRect.top,
       height: rect.height,
       visibleFills: [
-        ...document.querySelectorAll(".bg-primary\\/25, [class*='bg-primary/25']"),
+        ...document.querySelectorAll(
+          ".bg-primary\\/25, [class*='bg-primary/25']",
+        ),
       ].filter((el) => {
         const t = getComputedStyle(el).transform;
         const o = getComputedStyle(el).opacity;
-        return o !== "0" && t !== "matrix(0, 0, 0, 0, 0, 0)" && !t.includes("matrix(0,");
+        return (
+          o !== "0" &&
+          t !== "matrix(0, 0, 0, 0, 0, 0)" &&
+          !t.includes("matrix(0,")
+        );
       }).length,
     };
   });
@@ -242,12 +255,18 @@ for (let i = 0; i < 12; i++) {
 console.log("samples:", JSON.stringify(samples, null, 2));
 
 const visible = samples.filter((s) => s.opacity > 0.5 && !s.error);
-assert.ok(visible.length >= 3, `playhead visible in >=3 samples (got ${visible.length})`);
+assert.ok(
+  visible.length >= 3,
+  `playhead visible in >=3 samples (got ${visible.length})`,
+);
 
 const xs = visible.map((s) => s.x);
 const ys = visible.map((s) => s.y);
 const xSpan = Math.max(...xs) - Math.min(...xs);
-assert.ok(xSpan > 20, `playhead X moved meaningfully (span=${xSpan.toFixed(1)}px)`);
+assert.ok(
+  xSpan > 20,
+  `playhead X moved meaningfully (span=${xSpan.toFixed(1)}px)`,
+);
 
 // Heights should span first–sixth strings (~121px).
 for (const s of visible) {
@@ -259,7 +278,10 @@ for (const s of visible) {
 
 // Old column fills should not be expanding during play.
 const maxFills = Math.max(...samples.map((s) => s.visibleFills ?? 0));
-assert.ok(maxFills === 0, `no scaleX column fills during play (max=${maxFills})`);
+assert.ok(
+  maxFills === 0,
+  `no scaleX column fills during play (max=${maxFills})`,
+);
 
 // If Y changed across samples, it should be a snap (large jump), not a diagonal crawl.
 const uniqueYs = [...new Set(ys.map((y) => Math.round(y)))];
@@ -269,7 +291,9 @@ if (uniqueYs.length > 1) {
   assert.ok(jump > 40, `row wrap snapped Y by >40px (jump=${jump.toFixed(1)})`);
   console.log(`  PASS  row wrap Y snap observed (${jump.toFixed(1)}px)`);
 } else {
-  console.log("  INFO  single-row playback in this viewport; X motion verified");
+  console.log(
+    "  INFO  single-row playback in this viewport; X motion verified",
+  );
 }
 
 // --- Note highlight coloring (playback-modal style) while playing ---
@@ -441,7 +465,7 @@ assert.ok(
 );
 
 // Measure-line continuity: on a single row, successive X should not jump by
- // more than ~one column while moving forward (skipping the measure line).
+// more than ~one column while moving forward (skipping the measure line).
 const forwardSteps = [];
 for (let i = 1; i < denseVisible.length; i++) {
   const prev = denseVisible[i - 1];
@@ -458,7 +482,7 @@ assert.ok(
 );
 
 // Repeat snap: a large backward X jump on the same row should happen in one
- // sample (snap), not as a multi-step glide back to the start.
+// sample (snap), not as a multi-step glide back to the start.
 const backwardRuns = [];
 let run = 0;
 for (let i = 1; i < denseVisible.length; i++) {

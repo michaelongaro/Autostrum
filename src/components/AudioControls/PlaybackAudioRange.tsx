@@ -47,6 +47,11 @@ function PlaybackAudioRange({
     ? currentlyPlayingMetadata.length - 1
     : 0;
 
+  const transitionDuration =
+    audioMetadata.playing && mapToRange(currentChordIndex, 0, maxIndex) !== 0
+      ? `${chordDurations[currentChordIndex] ?? 0}s`
+      : "0s";
+
   if (audioMetadata.fullTabMetadataLength <= 1 && maxIndex <= 0) {
     return null;
   }
@@ -116,15 +121,11 @@ function PlaybackAudioRange({
                       currentChordIndex + (isPlayingAndNotAtEnd ? 1 : 0),
                       0,
                       maxIndex,
-                    ) / maxIndex
+                    ) / Math.max(1, maxIndex)
                   })`,
                   transitionProperty: "transform",
                   transitionTimingFunction: "linear",
-                  transitionDuration: `${
-                    audioMetadata.playing
-                      ? `${chordDurations[currentChordIndex] ?? 0}s`
-                      : "0s"
-                  }`,
+                  transitionDuration,
                 }}
                 className="absolute left-0 top-0 z-10 h-full w-full origin-left rounded-[4px] bg-primary will-change-transform"
               ></div>
@@ -145,11 +146,7 @@ function PlaybackAudioRange({
               ...thumbProps.style,
               transitionProperty: "transform",
               transitionTimingFunction: "linear",
-              transitionDuration: `${
-                audioMetadata.playing
-                  ? `${chordDurations[currentChordIndex] ?? 0}s`
-                  : "0s"
-              }`,
+              transitionDuration,
             }}
             className="!z-20 size-[18px] rounded-full border border-foreground/50 bg-primary will-change-transform"
           />

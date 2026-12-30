@@ -1,4 +1,3 @@
-import isEqual from "lodash.isequal";
 import {
   compileFullTab,
   compileSpecificChordGrouping,
@@ -60,7 +59,6 @@ export function playbackCompilationInputsChanged(
 
 export function compileTabPlayback(
   store: Pick<StoreApi<TabState>, "getState" | "setState">,
-  preservePlaybackStrip = false,
 ) {
   const patch: Partial<TabState> = {};
   const setCurrentlyPlayingMetadata: TabState["setCurrentlyPlayingMetadata"] = (
@@ -205,7 +203,6 @@ export function compileTabPlayback(
       : audioMetadata.endLoopIndex;
     const expandedTabData = expandFullTab({
       tabData,
-      location: audioMetadata.location,
       sectionProgression: sectionProgression,
       chords,
       baselineBpm: bpm,
@@ -217,13 +214,7 @@ export function compileTabPlayback(
       loopDelay,
     });
 
-    // Tempo only changes timestamps. Preserve strip geometry/repetitions
-    // so PlaybackModal does not replace the scheduler's precise anchor
-    // with its generic geometry-change reanchor.
-    if (
-      !preservePlaybackStrip ||
-      !isEqual(expandedTabData.chords, store.getState().expandedTabData)
-    ) {
+    if (expandedTabData.chords !== store.getState().expandedTabData) {
       setExpandedTabData(expandedTabData.chords);
     }
   }

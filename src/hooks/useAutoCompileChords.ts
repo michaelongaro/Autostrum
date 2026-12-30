@@ -22,7 +22,7 @@ export default function useAutoCompileChords() {
       if (!playbackCompilationInputsChanged(state, previous)) return;
       if (state.playbackSpeed !== previous.playbackSpeed) {
         run.cancel();
-        compileTabPlayback(store, true);
+        compileTabPlayback(store);
       } else {
         run();
       }

@@ -65,6 +65,7 @@ import TabMeasureLine, { SortableTabMeasureLine } from "./TabMeasureLine";
 import TabNotesColumn, { SortableTabNotesColumn } from "./TabNotesColumn";
 import type { LastModifiedPalmMuteNodeLocation } from "./TabSection";
 
+const EMPTY_PLAYBACK_ROWS: number[] = [];
 const EDITING_TAB_OVERSCAN_PX = EDITING_TAB_ROW_STRIDE_PX * 2;
 
 const keyboardSensorOptions = {
@@ -163,24 +164,6 @@ function EditingTabStaff({
     setShowGlossaryDialog: state.setShowGlossaryDialog,
   }));
 
-  // While audio is playing, keep the active column's row mounted so the
-  // playhead can measure it even if it sits just outside the overscan window.
-  // Paused playback does not pin a row — otherwise column 0 stays mounted
-  // for the life of a long section.
-  const playbackColumnIndex = useTabStoreShallow((state) => {
-    if (!state.audioMetadata.playing) return -1;
-    const metadata = state.currentlyPlayingMetadata;
-    if (!metadata) return -1;
-    const location = metadata[state.currentChordIndex]?.location;
-    if (
-      location?.sectionIndex !== sectionIndex ||
-      location.subSectionIndex !== subSectionIndex
-    ) {
-      return -1;
-    }
-    return location.chordIndex;
-  });
-
   useEditingTabPlayhead({
     sectionIndex,
     subSectionIndex,
@@ -212,18 +195,39 @@ function EditingTabStaff({
   const canVirtualize =
     !forceFullLayout && shouldVirtualizeEditingTab(columnIds.length);
 
-  const layout =
-    canVirtualize && innerWidth !== null && innerWidth > 0
-      ? buildEditingTabRowLayout(
-          columnTypes,
-          innerWidth,
-          getEditingTuningGutterWidthPx(tuning),
-        )
-      : null;
-
-  const virtualizedLayout =
-    layout !== null && layout.rows.length >= 2 ? layout : null;
+  const virtualizedLayout = useMemo(() => {
+    if (!canVirtualize || innerWidth === null || innerWidth <= 0) return null;
+    const layout = buildEditingTabRowLayout(
+      columnTypes,
+      innerWidth,
+      getEditingTuningGutterWidthPx(tuning),
+    );
+    return layout.rows.length >= 2 ? layout : null;
+  }, [canVirtualize, columnTypes, innerWidth, tuning]);
   const isVirtualized = virtualizedLayout !== null;
+
+  // Pin rows rather than columns so playback within one row leaves this staff alone.
+  const playbackRows = useTabStoreShallow((state) => {
+    if (
+      !virtualizedLayout ||
+      !state.audioMetadata.playing ||
+      state.showPlaybackModal
+    )
+      return EMPTY_PLAYBACK_ROWS;
+    const location =
+      state.currentlyPlayingMetadata?.[state.currentChordIndex]?.location;
+    if (
+      location?.sectionIndex !== sectionIndex ||
+      location.subSectionIndex !== subSectionIndex
+    )
+      return EMPTY_PLAYBACK_ROWS;
+    const row = findEditingTabRowIndex(virtualizedLayout, location.chordIndex);
+    // Skip zero-duration measure lines when finding the next playable column.
+    let nextColumn = location.chordIndex + 1;
+    while (columnTypes[nextColumn] === "measureLine") nextColumn++;
+    const nextRow = findEditingTabRowIndex(virtualizedLayout, nextColumn);
+    return nextRow === row ? [row] : [row, nextRow];
+  });
 
   const measureWidth = useCallback(() => {
     const body = staffRef.current;
@@ -250,19 +254,22 @@ function EditingTabStaff({
       currentLayout.rowStride,
     );
 
-    setVisibleRange((prev) =>
-      prev?.startRow === range?.startRow && prev?.endRow === range?.endRow
+    setVisibleRange((prev) => {
+      if (prev === null || range === null) return range;
+      return prev.startRow === range.startRow && prev.endRow === range.endRow
         ? prev
-        : range,
-    );
+        : range;
+    });
   }, []);
 
   useIsomorphicLayoutEffect(() => {
     layoutRef.current = virtualizedLayout;
-    if (!canVirtualize) return;
-    measureWidth();
-    recomputeVisibleRange();
-  }, [canVirtualize, virtualizedLayout, measureWidth, recomputeVisibleRange]);
+    if (virtualizedLayout) recomputeVisibleRange();
+  }, [virtualizedLayout, recomputeVisibleRange]);
+
+  useIsomorphicLayoutEffect(() => {
+    if (canVirtualize) measureWidth();
+  }, [canVirtualize, measureWidth]);
 
   useEffect(() => {
     const body = staffRef.current;
@@ -279,8 +286,9 @@ function EditingTabStaff({
 
     const body = staffRef.current;
     let rafId = 0;
+    let nearViewport = true;
     const scheduleRecompute = () => {
-      if (rafId !== 0) return;
+      if (!nearViewport || rafId !== 0) return;
       rafId = requestAnimationFrame(() => {
         rafId = 0;
         recomputeVisibleRange();
@@ -301,7 +309,16 @@ function EditingTabStaff({
     let intersectionObserver: IntersectionObserver | null = null;
     if (body && typeof IntersectionObserver !== "undefined") {
       intersectionObserver = new IntersectionObserver(
-        () => scheduleRecompute(),
+        ([entry]) => {
+          if (!entry) return;
+          nearViewport = entry.isIntersecting;
+          if (nearViewport) scheduleRecompute();
+          else {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+            setVisibleRange(null);
+          }
+        },
         {
           rootMargin: `${EDITING_TAB_OVERSCAN_PX}px 0px`,
         },
@@ -325,8 +342,7 @@ function EditingTabStaff({
     function onReveal(event: Event) {
       const detail = (event as CustomEvent<RevealColumnDetail>).detail;
       if (
-        !detail ||
-        detail.sectionIndex !== sectionIndex ||
+        detail?.sectionIndex !== sectionIndex ||
         detail.subSectionIndex !== subSectionIndex
       ) {
         return;
@@ -447,8 +463,8 @@ function EditingTabStaff({
       pinnedColumn?.columnIndex ?? -1,
       focusedColumnId === null ? -1 : columnIds.indexOf(focusedColumnId),
     ];
-    if (playbackColumnIndex >= 0) {
-      pinnedIndexes.push(playbackColumnIndex, playbackColumnIndex + 1);
+    for (const row of playbackRows) {
+      if (row >= 0) wanted.add(row);
     }
     for (const columnIndex of pinnedIndexes) {
       if (columnIndex < 0) continue;

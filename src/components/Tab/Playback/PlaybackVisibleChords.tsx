@@ -1,5 +1,12 @@
-import { useLayoutEffect, useMemo, useState, type RefObject } from "react";
 import {
+  memo,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type RefObject,
+} from "react";
+import {
+  useTabStore,
   useTabStoreShallow,
   type PlaybackLoopDelaySpacerChord,
   type PlaybackStrummedChord,
@@ -52,29 +59,20 @@ function PlaybackVisibleChords({
   isGlideScrubbing,
   renderChord,
 }: PlaybackVisibleChords) {
-  const {
-    currentChordIndex,
-    audioMetadata,
-    currentlyPlayingMetadata,
-    visiblePlaybackContainerWidth,
-    draftLoopStartIndex,
-    draftLoopEndIndex,
-  } = useTabStoreShallow((state) => ({
-    currentChordIndex: state.currentChordIndex,
-    audioMetadata: state.audioMetadata,
-    currentlyPlayingMetadata: state.currentlyPlayingMetadata,
-    visiblePlaybackContainerWidth: state.visiblePlaybackContainerWidth,
-    draftLoopStartIndex: state.draftLoopStartIndex,
-    draftLoopEndIndex: state.draftLoopEndIndex,
-  }));
+  const { playing, visiblePlaybackContainerWidth, pausedChordIndex } =
+    useTabStoreShallow((state) => ({
+      playing: state.audioMetadata.playing,
+      visiblePlaybackContainerWidth: state.visiblePlaybackContainerWidth,
+      pausedChordIndex:
+        state.audioMetadata.playing || isGlideScrubbing
+          ? 0
+          : state.currentChordIndex,
+    }));
 
-  const { scrollPositions, totalWidth, chordWidths } = chordLayoutData;
   const pausedPosition =
-    (scrollPositions[currentChordIndex] ?? 0) +
-    (chordRepetitions[currentChordIndex] ?? 0) * totalWidth;
-  const moving =
-    frozenScrollPosition === null &&
-    (audioMetadata.playing || isGlideScrubbing);
+    (chordLayoutData.scrollPositions[pausedChordIndex] ?? 0) +
+    (chordRepetitions[pausedChordIndex] ?? 0) * chordLayoutData.totalWidth;
+  const moving = frozenScrollPosition === null && (playing || isGlideScrubbing);
   const anchorPosition =
     frozenScrollPosition ?? (moving ? null : pausedPosition);
   const overscan = useMemo(
@@ -85,24 +83,27 @@ function PlaybackVisibleChords({
 
   useLayoutEffect(() => {
     let rafId = 0;
-    const refresh = (force: boolean) => {
-      const position = audioMetadata.playing
+    let lastCenter: number | undefined;
+    const refresh = () => {
+      const position = playing
         ? (positionReaderRef.current?.() ?? scrollPositionRef.current)
         : (anchorPosition ?? scrollPositionRef.current);
       // Fresh timeline sampling is cheap. React only moves the mounted window
       // after consuming a third of its buffer, leaving headroom for the commit.
-      setWindowCenter((previous) =>
-        force || Math.abs(position - previous) >= overscan / 3
-          ? position
-          : previous,
-      );
-      if (moving) rafId = requestAnimationFrame(() => refresh(false));
+      if (
+        lastCenter === undefined ||
+        Math.abs(position - lastCenter) >= overscan / 3
+      ) {
+        lastCenter = position;
+        setWindowCenter(position);
+      }
+      if (moving) rafId = requestAnimationFrame(refresh);
     };
-    refresh(true);
+    refresh();
     return () => cancelAnimationFrame(rafId);
   }, [
     anchorPosition,
-    audioMetadata.playing,
+    playing,
     chordLayoutData,
     moving,
     overscan,
@@ -121,66 +122,114 @@ function PlaybackVisibleChords({
       ),
     [chordLayoutData, center, visiblePlaybackContainerWidth, overscan],
   );
-  const activePosition = closestPlaybackChordPosition(
-    currentChordIndex,
-    scrollPositions,
-    totalWidth,
-    center,
-  );
-  const activeRepetition =
-    totalWidth > 0
-      ? Math.round(
-          (activePosition - (scrollPositions[currentChordIndex] ?? 0)) /
-            totalWidth,
-        )
-      : 0;
-
   return (
     <>
       {visibleChords.map(({ index, repetition, left }) => {
         const chord = expandedTabData[index];
         if (!chord) return null;
-        const isDimmed = audioMetadata.editingLoopRange
-          ? isLoopRangeChordDimmed({
-              index,
-              draftStartIndex: draftLoopStartIndex,
-              draftEndIndex: draftLoopEndIndex,
-            })
-          : false;
-        const isHighlighted =
-          !!currentlyPlayingMetadata &&
-          !audioMetadata.editingLoopRange &&
-          (repetition < activeRepetition ||
-            (repetition === activeRepetition &&
-              (index < currentChordIndex ||
-                (index === currentChordIndex && audioMetadata.playing))));
         return (
-          <div
+          <VisiblePlaybackChord
             key={repetition + ":" + index}
-            style={{
-              position: "absolute",
-              width: (chordWidths[index] ?? 0) + "px",
-              left: left + initialPlaceholderWidth + "px",
-            }}
-          >
-            {renderChord({
-              chord,
-              index,
-              prevChord: expandedTabData[index - 1],
-              nextChord: expandedTabData[index + 1],
-              isFirstChordInTab:
-                chord.isFirstChordInTab === true &&
-                (loopDelay !== 0 || (index === 0 && repetition === 0)),
-              isLastChordInTab:
-                chord.isLastChordInTab === true && loopDelay !== 0,
-              isDimmed,
-              isHighlighted,
-            })}
-          </div>
+            index={index}
+            repetition={repetition}
+            center={center}
+            chordLayoutData={chordLayoutData}
+            width={chordLayoutData.chordWidths[index] ?? 0}
+            left={left + initialPlaceholderWidth}
+            chord={chord}
+            prevChord={expandedTabData[index - 1]}
+            nextChord={expandedTabData[index + 1]}
+            isFirstChordInTab={
+              chord.isFirstChordInTab === true &&
+              (loopDelay !== 0 || (index === 0 && repetition === 0))
+            }
+            isLastChordInTab={
+              chord.isLastChordInTab === true && loopDelay !== 0
+            }
+            renderChord={renderChord}
+          />
         );
       })}
     </>
   );
 }
 
-export default PlaybackVisibleChords;
+type RenderChord = PlaybackVisibleChords["renderChord"];
+type VisiblePlaybackChordProps = Omit<
+  Parameters<RenderChord>[0],
+  "isDimmed" | "isHighlighted"
+> & {
+  repetition: number;
+  center: number;
+  chordLayoutData: PlaybackViewportLayout;
+  width: number;
+  left: number;
+  renderChord: RenderChord;
+};
+
+const VisiblePlaybackChord = memo(function VisiblePlaybackChord({
+  index,
+  repetition,
+  center,
+  chordLayoutData,
+  width,
+  left,
+  renderChord,
+  chord,
+  prevChord,
+  nextChord,
+  isFirstChordInTab,
+  isLastChordInTab,
+}: VisiblePlaybackChordProps) {
+  const isHighlighted = useTabStore((state) => {
+    const { audioMetadata, currentChordIndex } = state;
+    if (!state.currentlyPlayingMetadata || audioMetadata.editingLoopRange)
+      return false;
+    const { scrollPositions, totalWidth } = chordLayoutData;
+    const activePosition = closestPlaybackChordPosition(
+      currentChordIndex,
+      scrollPositions,
+      totalWidth,
+      center,
+    );
+    const activeRepetition =
+      totalWidth > 0
+        ? Math.round(
+            (activePosition - (scrollPositions[currentChordIndex] ?? 0)) /
+              totalWidth,
+          )
+        : 0;
+    return (
+      repetition < activeRepetition ||
+      (repetition === activeRepetition &&
+        (index < currentChordIndex ||
+          (index === currentChordIndex && audioMetadata.playing)))
+    );
+  });
+  const isDimmed = useTabStore(
+    (state) =>
+      state.audioMetadata.editingLoopRange &&
+      isLoopRangeChordDimmed({
+        index,
+        draftStartIndex: state.draftLoopStartIndex,
+        draftEndIndex: state.draftLoopEndIndex,
+      }),
+  );
+
+  return (
+    <div style={{ position: "absolute", width, left }}>
+      {renderChord({
+        chord,
+        index,
+        prevChord,
+        nextChord,
+        isFirstChordInTab,
+        isLastChordInTab,
+        isDimmed,
+        isHighlighted,
+      })}
+    </div>
+  );
+});
+
+export default memo(PlaybackVisibleChords);

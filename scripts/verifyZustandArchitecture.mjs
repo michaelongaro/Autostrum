@@ -184,12 +184,10 @@ assert.equal(
 );
 const timingOnly = {
   ...editor.getState(),
-  sectionProgression: editor
-    .getState()
-    .sectionProgression.map((entry) => ({
-      ...entry,
-      endSeconds: entry.endSeconds + 1,
-    })),
+  sectionProgression: editor.getState().sectionProgression.map((entry) => ({
+    ...entry,
+    endSeconds: entry.endSeconds + 1,
+  })),
 };
 assert.equal(
   playbackCompilationInputsChanged(timingOnly, editor.getState()),
@@ -197,12 +195,10 @@ assert.equal(
 );
 const repeated = {
   ...editor.getState(),
-  sectionProgression: editor
-    .getState()
-    .sectionProgression.map((entry) => ({
-      ...entry,
-      repetitions: entry.repetitions + 1,
-    })),
+  sectionProgression: editor.getState().sectionProgression.map((entry) => ({
+    ...entry,
+    repetitions: entry.repetitions + 1,
+  })),
 };
 assert.equal(
   playbackCompilationInputsChanged(repeated, editor.getState()),
@@ -235,6 +231,33 @@ assert.ok(viewer.getState().playbackMetadata.length > 0);
 assert.equal(
   playbackCompilationInputsChanged(viewer.getState(), beforeView),
   false,
+);
+
+const originalStrip = viewer.getState().expandedTabData;
+const originalElapsed = viewer
+  .getState()
+  .playbackMetadata.map((entry) => entry.elapsedSeconds);
+viewer.getState().setPlaybackSpeed(0.25);
+compileTabPlayback(viewer);
+assert.equal(
+  viewer.getState().expandedTabData,
+  originalStrip,
+  "Tempo changes reuse the strip geometry",
+);
+assert.ok(
+  viewer
+    .getState()
+    .playbackMetadata.some(
+      (entry, index) => entry.elapsedSeconds > originalElapsed[index],
+    ),
+  "The reused strip still gets updated timestamps",
+);
+viewer.getState().setVisiblePlaybackContainerWidth(1200);
+compileTabPlayback(viewer);
+assert.notEqual(
+  viewer.getState().expandedTabData,
+  originalStrip,
+  "Width changes invalidate the expanded strip",
 );
 
 console.log(

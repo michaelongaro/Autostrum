@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 
-const BASE = process.argv[2] ?? "http://127.0.0.1:3000";
+const BASE = process.argv[2] ?? "http://localhost:3000";
 const ARTIFACT_DIR = "/opt/cursor/artifacts/strum-playhead-verify";
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
@@ -124,15 +124,23 @@ const page = await context.newPage();
 const pageErrors = [];
 page.on("pageerror", (err) => pageErrors.push(err.message));
 
-await page.addInitScript((data) => {
-  localStorage.setItem("autostrum-tabData", JSON.stringify(data));
-}, draft);
-
 await page.goto(`${BASE}/create`, { waitUntil: "networkidle" });
-
-const firstStrum = page.locator(
-  "#section0-subSection0-chordSequence0-chord0",
+await page.locator("#title").waitFor();
+await page.evaluate((data) => {
+  window.__AUTOSTRUM_GET_TAB_STORE__().importDocument(data);
+}, draft);
+await page.waitForFunction(() =>
+  Boolean(
+    window.__AUTOSTRUM_GET_TAB_STORE__().currentlyPlayingMetadata?.length,
+  ),
 );
+
+await page.waitForFunction(
+  () =>
+    document.querySelectorAll("#section0-subSection0-chordSequence0-chord0")
+      .length === 1,
+);
+const firstStrum = page.locator("#section0-subSection0-chordSequence0-chord0");
 await firstStrum.waitFor({ timeout: 20000 });
 
 await page.waitForFunction(
@@ -271,7 +279,10 @@ assert.ok(
 
 const xs = visible.map((s) => s.x);
 const xSpan = Math.max(...xs) - Math.min(...xs);
-assert.ok(xSpan > 30, `playhead X moved meaningfully (span=${xSpan.toFixed(1)}px)`);
+assert.ok(
+  xSpan > 30,
+  `playhead X moved meaningfully (span=${xSpan.toFixed(1)}px)`,
+);
 
 for (const s of visible) {
   assert.ok(
@@ -414,7 +425,9 @@ assert.ok(
 if (backwardSnaps.length > 0) {
   console.log(`  PASS  ${backwardSnaps.length} repeat snap(s) observed`);
 } else {
-  console.log("  INFO  no wrap observed in this window; snap rule still in hook");
+  console.log(
+    "  INFO  no wrap observed in this window; snap rule still in hook",
+  );
 }
 
 assert.equal(pageErrors.length, 0, `no page errors: ${pageErrors.join("; ")}`);

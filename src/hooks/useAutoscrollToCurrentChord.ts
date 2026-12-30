@@ -10,12 +10,10 @@ function useAutoscrollToCurrentChord(
   autoscrollEnabled: boolean,
   scrollContainerRef?: RefObject<HTMLElement | null>,
 ) {
-  // not my favorite hack: but is used to avoid scrolling when
-  // the current chord is still visible but there is small difference
-  // in height (<50px) between the current chord and the previous chord
-  // to avoid jarring scrolling effects.
-  const previousChordYScrollValueRef = useRef(-1);
-  const previousChordSectionIndexRef = useRef(-1);
+  // Document-relative coordinates stay stable while the scroll is in flight.
+  const previousRowRef = useRef<{ top: number; sectionIndex: number } | null>(
+    null,
+  );
 
   const {
     editing,
@@ -35,15 +33,14 @@ function useAutoscrollToCurrentChord(
   useEffect(() => {
     if (
       !editing ||
-      // don't want to scroll to first chord when initially loading tab in
-      (previousChordYScrollValueRef.current === -1 &&
-        currentChordIndex === 0) ||
       !audioMetadata.playing ||
       !autoscrollEnabled ||
       !currentlyPlayingMetadata?.[currentChordIndex] // Safety check
     ) {
+      previousRowRef.current = null;
       return;
     }
+    if (currentChordIndex === 0 && !previousRowRef.current) return;
 
     const currentChordLocation =
       currentlyPlayingMetadata[currentChordIndex].location;
@@ -53,19 +50,28 @@ function useAutoscrollToCurrentChord(
 
     const rect = currentElement.getBoundingClientRect();
     const scrollContainer = scrollContainerRef?.current;
-    if (scrollContainer) {
-      previousChordYScrollValueRef.current = rect.y;
-      const containerRect = scrollContainer.getBoundingClientRect();
+    const containerRect = scrollContainer?.getBoundingClientRect();
+    const top =
+      scrollContainer && containerRect
+        ? scrollContainer.scrollTop + rect.top - containerRect.top
+        : window.scrollY + rect.top;
+    const { sectionIndex, chordSequenceIndex, chordIndex } =
+      currentChordLocation;
+    const previous = previousRowRef.current;
+    if (
+      previous?.sectionIndex === sectionIndex &&
+      Math.abs(previous.top - top) < 50
+    )
+      return;
+    previousRowRef.current = { top, sectionIndex };
+
+    if (scrollContainer && containerRect) {
       if (
         rect.top < containerRect.top + 16 ||
         rect.bottom > containerRect.bottom - 16
       ) {
         scrollContainer.scrollTo({
-          top:
-            scrollContainer.scrollTop +
-            rect.top -
-            containerRect.top -
-            (scrollContainer.clientHeight - rect.height) / 2,
+          top: top - (scrollContainer.clientHeight - rect.height) / 2,
           behavior: window.matchMedia("(prefers-reduced-motion: reduce)")
             .matches
             ? "instant"
@@ -74,60 +80,30 @@ function useAutoscrollToCurrentChord(
       }
       return;
     }
-    const currentChordYScrollValue = rect.y;
+
     const { topMargin, bottomMargin } = getChordViewportMargins();
-    const { sectionIndex, chordSequenceIndex, chordIndex } =
-      currentChordLocation;
-    const isLarge = isLargeViewport();
-
-    if (
-      previousChordYScrollValueRef.current !== -1 &&
-      Math.abs(
-        previousChordYScrollValueRef.current - currentChordYScrollValue,
-      ) < 50 &&
-      previousChordSectionIndexRef.current === sectionIndex
-    ) {
-      return;
-    }
-
-    const targetIsWayOutOfViewport =
-      Math.abs(
-        previousChordYScrollValueRef.current - currentChordYScrollValue,
-      ) >
-      window.innerHeight * 3;
-
-    const targetIsOutOfViewportWithMargins =
+    const large = isLargeViewport();
+    const outOfView =
       rect.top < topMargin || rect.bottom > window.innerHeight - bottomMargin;
-
-    const isFirstChordOfNewStrummingSection =
+    const firstChordOfNewStrummingSection =
       chordSequenceIndex !== undefined &&
-      previousChordSectionIndexRef.current !== sectionIndex &&
+      previous?.sectionIndex !== sectionIndex &&
       chordIndex === 0;
 
-    // Large viewports: keep the active chord vertically centered whenever its row
-    // changes. Smaller viewports keep the existing edge-margin behavior.
-    if (
-      isLarge ||
-      targetIsOutOfViewportWithMargins ||
-      isFirstChordOfNewStrummingSection
-    ) {
+    if (large || outOfView || firstChordOfNewStrummingSection) {
       scrollChordIntoView({
         location: currentChordLocation,
-        duration: targetIsWayOutOfViewport ? 0 : 200,
-        align: isLarge
+        rect,
+        instant:
+          previous !== null &&
+          Math.abs(previous.top - top) > window.innerHeight * 3,
+        align: large
           ? "center"
-          : isFirstChordOfNewStrummingSection
+          : firstChordOfNewStrummingSection
             ? "belowHeader"
             : "comfortable",
       });
     }
-
-    // After a centered scroll, store the post-scroll target Y so same-row
-    // chords (still near center) don't immediately trigger another scroll.
-    previousChordYScrollValueRef.current = isLarge
-      ? Math.round(window.innerHeight / 2 - rect.height / 2)
-      : currentChordYScrollValue;
-    previousChordSectionIndexRef.current = sectionIndex;
   }, [
     editing,
     currentlyPlayingMetadata,

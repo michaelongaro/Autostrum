@@ -50,7 +50,7 @@ registerHooks({
 
 const { buildPlaybackTimeline } =
   await import("../src/utils/playbackScheduler.ts");
-const { buildMetronomeTimeline, createPlaybackMetronome } =
+const { beatsUntilNextEntry, createPlaybackMetronome } =
   await import("../src/utils/playbackMetronome.ts");
 const { createTabStore } = await import("../src/stores/TabStore.ts");
 const note = (length = "quarter", bpm = 120) => [
@@ -74,7 +74,74 @@ const build = (compiledChords, options = {}) =>
     startTime: 0,
     ...options,
   });
-const times = (timeline) => buildMetronomeTimeline(timeline).clickTimes;
+function collectBeatEntries(timeline, beatsUntilClick = 0, offset = 0) {
+  const entries = [];
+  for (const entry of timeline) {
+    if (entry.startTime === null || entry.metronomeBpm <= 0) continue;
+    const secondsPerBeat = 60 / entry.metronomeBpm;
+    const time = entry.startTime + offset;
+    entries.push({
+      time,
+      endTime: time + entry.duration,
+      secondsPerBeat,
+      beatsUntilClick,
+    });
+    beatsUntilClick = beatsUntilNextEntry(
+      beatsUntilClick,
+      entry.duration / secondsPerBeat,
+    );
+  }
+  return { entries, beatsUntilClick };
+}
+
+function times(timeline) {
+  const audio = fakeAudio();
+  const metronome = createPlaybackMetronome(
+    audio.audioContext,
+    audio.destination,
+  );
+  const { entries } = collectBeatEntries(timeline);
+  const end = entries.at(-1)?.endTime ?? 0;
+  for (let tick = 0; tick <= Math.ceil(end * 20); tick++) {
+    audio.audioContext.currentTime = tick / 20;
+    metronome.schedule(entries, 0);
+  }
+  return audio.sources.map((source) => source.when);
+}
+
+function metronomeWithRepeats({
+  audioContext,
+  destination,
+  timeline,
+  repeatTimeline,
+}) {
+  const metronome = createPlaybackMetronome(audioContext, destination);
+  const initial = collectBeatEntries(timeline);
+  const entries = initial.entries;
+  let beatsUntilClick = initial.beatsUntilClick;
+  let nextCycleStart = entries.at(-1)?.endTime ?? 0;
+  return {
+    schedule(enabled, repeat) {
+      while (
+        repeat &&
+        repeatTimeline.length &&
+        nextCycleStart <= audioContext.currentTime + 0.15
+      ) {
+        const next = collectBeatEntries(
+          repeatTimeline,
+          beatsUntilClick,
+          nextCycleStart,
+        );
+        entries.push(...next.entries);
+        beatsUntilClick = next.beatsUntilClick;
+        nextCycleStart = entries.at(-1).endTime;
+      }
+      if (enabled) metronome.schedule(entries, 0);
+      else metronome.stop();
+    },
+    stop: () => metronome.stop(),
+  };
+}
 const rounded = (values) =>
   values.map((value) => Math.round(value * 1e8) / 1e8);
 
@@ -184,7 +251,7 @@ test("resume anchors the pulse to the selected note", () => {
 test("uneven loops stay continuous across many wraps without adding boundary clicks", () => {
   const audio = fakeAudio();
   const columns = [note("eighth"), note("eighth"), note("eighth")];
-  const metronome = createPlaybackMetronome({
+  const metronome = metronomeWithRepeats({
     ...audio,
     timeline: build(columns, { startTime: 0.03 }),
     repeatTimeline: build(columns),
@@ -204,7 +271,7 @@ test("uneven loops stay continuous across many wraps without adding boundary cli
 test("next-loop clicks are scheduled before the note scheduler wraps", () => {
   const audio = fakeAudio();
   const columns = [note()];
-  const metronome = createPlaybackMetronome({
+  const metronome = metronomeWithRepeats({
     ...audio,
     timeline: build(columns, { startTime: 1 }),
     repeatTimeline: build(columns),
@@ -220,7 +287,7 @@ test("next-loop clicks are scheduled before the note scheduler wraps", () => {
 test("disabled playback is silent; enabling joins the running beat; disabling cancels future clicks", () => {
   const audio = fakeAudio();
   const timeline = build([note("whole")], { startTime: 1 });
-  const metronome = createPlaybackMetronome({
+  const metronome = metronomeWithRepeats({
     ...audio,
     timeline,
     repeatTimeline: [],
@@ -236,15 +303,17 @@ test("disabled playback is silent; enabling joins the running beat; disabling ca
   );
   metronome.schedule(false, false);
   assert.ok(audio.sources[0].cancelled);
-  metronome.stop();
   audio.audioContext.currentTime = 1.9;
   metronome.schedule(true, false);
-  assert.equal(audio.sources.length, 1);
+  assert.deepEqual(
+    audio.sources.map((source) => source.when),
+    [1.5, 2],
+  );
 });
 
 test("delayed polls skip stale clicks instead of producing a burst", () => {
   const audio = fakeAudio();
-  const metronome = createPlaybackMetronome({
+  const metronome = metronomeWithRepeats({
     ...audio,
     timeline: build([note("whole")], { startTime: 1 }),
     repeatTimeline: [],
@@ -260,7 +329,7 @@ test("delayed polls skip stale clicks instead of producing a burst", () => {
 test("quick off/on restores a cancelled future beat without changing its phase", () => {
   const audio = fakeAudio();
   const columns = [note("sixteenth")];
-  const metronome = createPlaybackMetronome({
+  const metronome = metronomeWithRepeats({
     ...audio,
     timeline: build(columns, { startTime: 1 }),
     repeatTimeline: build(columns),

@@ -713,7 +713,6 @@ export function createAudioSlice(
         ? null
         : expandFullTab({
             tabData,
-            location: locationForAudioMetadata,
             sectionProgression,
             chords,
             baselineBpm,
@@ -797,8 +796,6 @@ export function createAudioSlice(
         currentInstrument,
         currentlyPlayingStrings,
         scheduledNodes: playbackScheduledNodes,
-        playbackSessionId: activeSessionId,
-        editing,
         isSessionValid: () => get().playbackSessionId === activeSessionId,
         getState: () => {
           const state = get();
@@ -813,7 +810,6 @@ export function createAudioSlice(
           };
         },
         setState: (partial) => set(partial),
-        resetAudioRangeToStart: resetAudioRange,
         clearBreakOnNextChord: () => set({ breakOnNextChord: false }),
       });
     },

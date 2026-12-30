@@ -1,5 +1,3 @@
-import { scroller } from "react-scroll";
-
 const STICKY_HEADER_HEIGHT_PX = 64;
 const MOBILE_TOP_SCROLL_PADDING_PX = 20;
 const DESKTOP_TOP_SCROLL_PADDING_PX = 28;
@@ -13,7 +11,8 @@ interface ScrollChordIntoView {
     chordSequenceIndex?: number;
     chordIndex: number;
   };
-  duration?: number;
+  rect?: DOMRect;
+  instant?: boolean;
   align?: "comfortable" | "belowHeader" | "center";
 }
 
@@ -71,26 +70,25 @@ function getCenteredChordOffset(rect: DOMRect): number {
 
 export default function scrollChordIntoView({
   location,
-  duration = 500,
+  rect = getChordElement(location)?.getBoundingClientRect(),
+  instant = false,
   align = "comfortable",
 }: ScrollChordIntoView) {
-  const currentElement = getChordElement(location);
+  if (!rect) return;
 
-  if (currentElement) {
-    const rect = currentElement.getBoundingClientRect();
-    const { topMargin } = getChordViewportMargins();
-    const offset =
-      align === "belowHeader"
-        ? topMargin
-        : align === "center"
-          ? getCenteredChordOffset(rect)
-          : getComfortableChordOffset(rect);
+  const offset =
+    align === "belowHeader"
+      ? getChordViewportMargins().topMargin
+      : align === "center"
+        ? getCenteredChordOffset(rect)
+        : getComfortableChordOffset(rect);
 
-    scroller.scrollTo(currentElement.id, {
-      duration,
-      delay: 0,
-      smooth: "easeInOutQuad",
-      offset: -offset,
-    });
-  }
+  // Native scrolling replaces an in-flight scroll when a new row takes over.
+  window.scrollTo({
+    top: window.scrollY + rect.top - offset,
+    behavior:
+      instant || window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        ? "instant"
+        : "smooth",
+  });
 }

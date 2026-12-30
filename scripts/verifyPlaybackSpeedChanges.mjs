@@ -24,7 +24,7 @@ function loadTypeScript(path, dependencies, globals = {}) {
   return exports;
 }
 
-const { createPlaybackMetronome } = loadTypeScript(
+const { createPlaybackMetronome, beatsUntilNextEntry } = loadTypeScript(
   "src/utils/playbackMetronome.ts",
   {},
 );
@@ -101,11 +101,14 @@ async function verifyScheduler({
         noteLengthMultipliers: { quarter: 1, eighth: 0.5 },
       },
       "~/utils/playGeneratedAudioHelpers": {
-        playNoteColumn: (note) =>
+        scheduleNoteColumn: (note) =>
           notes.push({ ...note, queuedAt: audioContext.currentTime }),
         stopActivePlaybackStrings: () => stoppedStrings++,
       },
-      "~/utils/playbackMetronome": { createPlaybackMetronome },
+      "~/utils/playbackMetronome": {
+        createPlaybackMetronome,
+        beatsUntilNextEntry,
+      },
     },
     {
       setTimeout: (callback, delay) =>
@@ -130,15 +133,12 @@ async function verifyScheduler({
       currentInstrument: null,
       currentlyPlayingStrings: [],
       scheduledNodes: [],
-      playbackSessionId: 1,
-      editing: !looping,
       isSessionValid: () => audioContext.currentTime < stopAt,
       getState: () => state,
       setState(partial) {
         updates.push({ ...partial, time: audioContext.currentTime });
         Object.assign(state, partial);
       },
-      resetAudioRangeToStart() {},
       clearBreakOnNextChord() {
         state.breakOnNextChord = false;
       },
@@ -169,6 +169,12 @@ async function verifyScheduler({
   );
   await running;
   if (error) throw error;
+  assert.ok(
+    notes.every(
+      ({ queuedAt, targetStartTime }) => queuedAt <= targetStartTime + 1e-8,
+    ),
+    "the lookahead queues notes on time, including the first note after a wrap",
+  );
   assert.equal(
     stoppedStrings,
     0,
@@ -358,37 +364,6 @@ assert.ok(
   measureLines.updates.some((update) => update.currentChordIndex === 4),
   "highlighting keeps the original column indexes",
 );
-
-// A click already in the 150 ms metronome buffer must move with the note
-// timeline, while an audible click must finish uninterrupted.
-const context = fakeAudioContext();
-const timeline = [{ startTime: 0, duration: 0.5, metronomeBpm: 120 }];
-const metronome = createPlaybackMetronome({
-  audioContext: context,
-  destination: {},
-  timeline,
-  repeatTimeline: timeline,
-});
-metronome.schedule(true, true);
-context.currentTime = 0.4;
-metronome.schedule(true, true);
-const queuedClick = context.clicks.find((click) => click.when === 0.5);
-assert.ok(queuedClick);
-metronome.changeSpeed(0.45, 2);
-assert.equal(queuedClick.stopTime, 0.4, "cancel the queued old-tempo click");
-metronome.schedule(true, true);
-assert.ok(
-  context.clicks.some((click) => Math.abs(click.when - 0.55) < 1e-7),
-  "reschedule that beat at the new tempo",
-);
-close(context.clicks[0].stopTime, 0.05, "the sounding click is not truncated");
-context.currentTime = 1.41;
-metronome.schedule(true, true);
-assert.ok(
-  context.clicks.some((click) => Math.abs(click.when - 1.55) < 1e-7),
-  "repeat clicks use the new cycle duration",
-);
-metronome.stop();
 
 console.log(
   "PASS: live speed changes, rapid edits, resume, loops, audio/visual anchors, and metronome retiming",

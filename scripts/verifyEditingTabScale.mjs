@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 
-const BASE = process.argv[2] ?? "http://127.0.0.1:3000";
+const BASE = process.argv[2] ?? "http://localhost:3000";
 const ARTIFACT_DIR = "/opt/cursor/artifacts";
 fs.mkdirSync(ARTIFACT_DIR, { recursive: true });
 
@@ -102,22 +102,24 @@ const page = await context.newPage();
 const pageErrors = [];
 page.on("pageerror", (err) => pageErrors.push(err.message));
 
-await page.addInitScript((data) => {
-  localStorage.setItem("autostrum-tabData", JSON.stringify(data));
-}, draft);
-
 await page.goto(`${BASE}/create`, { waitUntil: "domcontentloaded" });
 
-const staff = page.locator("[data-editing-tab-staff]");
-await staff.waitFor({ timeout: 20000 });
+await page.locator("#title").waitFor();
+await page.evaluate((data) => {
+  window.__AUTOSTRUM_GET_TAB_STORE__().importDocument(data);
+}, draft);
+
 await page.waitForFunction(
   () =>
-    document
-      .querySelector("[data-editing-tab-staff]")
-      ?.getAttribute("data-editing-tab-virtualized") === "true",
-  null,
-  { timeout: 20000 },
+    document.querySelectorAll('[data-editing-tab-virtualized="true"]')
+      .length === 1,
 );
+const staff = page.locator('[data-editing-tab-virtualized="true"]');
+await staff.waitFor({ timeout: 20000 });
+await staff.evaluate((element) =>
+  element.scrollIntoView({ block: "start", behavior: "instant" }),
+);
+await page.locator("#input-0-0-0-1").waitFor();
 
 const initial = await page.evaluate(() => {
   const store = window.__AUTOSTRUM_GET_TAB_STORE__?.().tabData ?? [];
@@ -134,7 +136,10 @@ const initial = await page.evaluate(() => {
   };
 });
 console.log("initial:", initial);
-assert.ok(initial.columnCount > 500, `long section loaded (${initial.columnCount})`);
+assert.ok(
+  initial.columnCount > 500,
+  `long section loaded (${initial.columnCount})`,
+);
 assert.equal(initial.virtualized, "true");
 assert.ok(
   initial.mounted > 0 && initial.mounted < 220,
@@ -148,8 +153,8 @@ await firstInput.fill("7");
 await page.waitForTimeout(100);
 
 const typed = await page.evaluate(() => {
-  const column = window.__AUTOSTRUM_GET_TAB_STORE__?.().tabData?.[0]?.data?.[0]
-    ?.data?.[0];
+  const column =
+    window.__AUTOSTRUM_GET_TAB_STORE__?.().tabData?.[0]?.data?.[0]?.data?.[0];
   return {
     value: document.querySelector("#input-0-0-0-1")?.value ?? "",
     firstString: column?.firstString ?? null,
@@ -176,6 +181,8 @@ assert.ok(
 );
 
 await page.evaluate(() => {
+  // The editor intentionally keeps a focused row mounted offscreen.
+  document.activeElement?.blur();
   const staffEl = document.querySelector("[data-editing-tab-staff]");
   staffEl?.scrollIntoView({ block: "end" });
   window.scrollTo(0, document.body.scrollHeight);
@@ -209,7 +216,10 @@ const afterScroll = await page.evaluate(() => {
   };
 });
 console.log("after scroll:", afterScroll);
-assert.ok(afterScroll.max > 400, `scrolled window reaches later columns (${afterScroll.max})`);
+assert.ok(
+  afterScroll.max > 400,
+  `scrolled window reaches later columns (${afterScroll.max})`,
+);
 assert.equal(
   afterScroll.hasFirst,
   false,

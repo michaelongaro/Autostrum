@@ -131,6 +131,11 @@ function AudioControls() {
     });
   }, [currentlyPlayingMetadata, playbackSpeed]);
 
+  const rangeTransitionDuration =
+    audioMetadata.playing && currentChordIndex !== 0
+      ? `${chordDurations[currentChordIndex] ?? 0}s`
+      : "0s";
+
   function handlePlayButtonClick() {
     if (audioMetadata.playing) {
       pauseAudio();
@@ -615,11 +620,7 @@ function AudioControls() {
                           )})`,
                           transitionProperty: "transform",
                           transitionTimingFunction: "linear",
-                          transitionDuration: `${
-                            audioMetadata.playing
-                              ? `${chordDurations[currentChordIndex] ?? 0}s`
-                              : "0s"
-                          }`,
+                          transitionDuration: rangeTransitionDuration,
                         }}
                         className="absolute left-0 top-0 z-10 h-full w-full origin-left rounded-[4px] bg-primary will-change-transform"
                       ></div>
@@ -639,11 +640,7 @@ function AudioControls() {
                       ...props.style,
                       transitionProperty: "transform",
                       transitionTimingFunction: "linear",
-                      transitionDuration: `${
-                        audioMetadata.playing
-                          ? `${chordDurations[currentChordIndex] ?? 0}s`
-                          : "0s"
-                      }`,
+                      transitionDuration: rangeTransitionDuration,
                     }}
                     className="!z-20 size-[18px] rounded-full border border-foreground/50 bg-primary will-change-transform"
                   />

@@ -26,11 +26,6 @@ import {
 
 interface ExpandFullTab {
   tabData: Section[];
-  location: {
-    sectionIndex: number;
-    subSectionIndex?: number;
-    chordSequenceIndex?: number;
-  } | null;
   sectionProgression: SectionProgression[];
   chords: Chord[];
   baselineBpm: number;
@@ -42,21 +37,90 @@ interface ExpandFullTab {
   visiblePlaybackContainerWidth: number;
 }
 
+type PlaybackChord =
+  PlaybackTabChord | PlaybackStrummedChord | PlaybackLoopDelaySpacerChord;
+
+interface ExpandedTab {
+  chords: PlaybackChord[];
+  artificialLoopsNecessary: number;
+}
+
+type ExpansionInputs = Omit<
+  ExpandFullTab,
+  "playbackSpeed" | "setPlaybackMetadata"
+>;
+
+interface CachedExpansion {
+  inputs: ExpansionInputs;
+  result: ExpandedTab;
+  baseMetadata: PlaybackMetadata[];
+  startSeconds: number;
+  playbackSpeed?: number;
+  timedMetadata?: PlaybackMetadata[];
+}
+
+const expansionCache = new WeakMap<ExpandFullTab["tabData"], CachedExpansion>();
+
 function expandFullTab({
-  tabData,
-  sectionProgression,
-  chords,
-  baselineBpm,
   playbackSpeed,
   setPlaybackMetadata,
-  startLoopIndex,
-  endLoopIndex,
-  loopDelay,
-  visiblePlaybackContainerWidth,
+  ...inputs
 }: ExpandFullTab) {
-  const compiledChords: (
-    PlaybackTabChord | PlaybackStrummedChord | PlaybackLoopDelaySpacerChord
-  )[] = [];
+  let cached = expansionCache.get(inputs.tabData);
+  if (!cached || !matchesExpansionInputs(inputs, cached.inputs)) {
+    cached = compileExpansion(inputs);
+    expansionCache.set(inputs.tabData, cached);
+  }
+
+  if (!cached.timedMetadata || cached.playbackSpeed !== playbackSpeed) {
+    const offset = Math.floor(cached.startSeconds / playbackSpeed);
+    cached.timedMetadata = cached.baseMetadata.map((entry) => ({
+      ...entry,
+      elapsedSeconds: Math.floor(entry.elapsedSeconds / playbackSpeed) - offset,
+    }));
+    cached.playbackSpeed = playbackSpeed;
+  }
+
+  setPlaybackMetadata(cached.timedMetadata);
+  return cached.result;
+}
+
+function matchesExpansionInputs(
+  inputs: ExpansionInputs,
+  previous: ExpansionInputs,
+) {
+  return (
+    inputs.chords === previous.chords &&
+    inputs.baselineBpm === previous.baselineBpm &&
+    inputs.startLoopIndex === previous.startLoopIndex &&
+    inputs.endLoopIndex === previous.endLoopIndex &&
+    inputs.loopDelay === previous.loopDelay &&
+    inputs.visiblePlaybackContainerWidth ===
+      previous.visiblePlaybackContainerWidth &&
+    (inputs.sectionProgression === previous.sectionProgression ||
+      (inputs.sectionProgression.length ===
+        previous.sectionProgression.length &&
+        inputs.sectionProgression.every(({ sectionId, repetitions }, index) => {
+          const other = previous.sectionProgression[index];
+          return (
+            sectionId === other?.sectionId && repetitions === other.repetitions
+          );
+        })))
+  );
+}
+
+function compileExpansion(inputs: ExpansionInputs): CachedExpansion {
+  const {
+    tabData,
+    sectionProgression,
+    chords,
+    baselineBpm,
+    startLoopIndex,
+    endLoopIndex,
+    loopDelay,
+    visiblePlaybackContainerWidth,
+  } = inputs;
+  const compiledChords: (PlaybackTabChord | PlaybackStrummedChord)[] = [];
   const metadata: PlaybackMetadata[] = [];
   const elapsedSeconds = { value: 0 }; // getting around pass by value/reference issues by storing in an object
 
@@ -77,18 +141,15 @@ function expandFullTab({
         sectionIndex,
         sectionRepeatIndex: sectionRepeatIdx,
         baselineBpm,
-        compiledChords: compiledChords as (
-          PlaybackTabChord | PlaybackStrummedChord
-        )[],
+        compiledChords,
         metadata,
         chords,
         elapsedSeconds,
-        playbackSpeed,
       });
     }
   }
 
-  const compiledChordsMappedToLoopRange = compiledChords.slice(
+  const compiledChordsMappedToLoopRange: PlaybackChord[] = compiledChords.slice(
     startLoopIndex,
     endLoopIndex === -1 ? compiledChords.length : endLoopIndex + 1,
   );
@@ -98,21 +159,16 @@ function expandFullTab({
     endLoopIndex === -1 ? metadata.length : endLoopIndex + 1,
   );
 
-  // adjusting the elapsedSeconds to start at 0 no matter the startLoopIndex
-  const secondsToSubtract = metadataMappedToLoopRange[0]?.elapsedSeconds ?? 0;
-
-  for (const metadata of metadataMappedToLoopRange) {
-    metadata.elapsedSeconds -= secondsToSubtract;
-  }
-
-  // these need to be set before loop delay spacer chords are added
-  compiledChordsMappedToLoopRange.at(0)!.isFirstChordInTab = true;
-  compiledChordsMappedToLoopRange.at(-1)!.isLastChordInTab = true;
+  const startSeconds = metadataMappedToLoopRange[0]?.elapsedSeconds ?? 0;
+  const first = compiledChordsMappedToLoopRange.at(0);
+  const last = compiledChordsMappedToLoopRange.at(-1);
+  if (first) first.isFirstChordInTab = true;
+  if (last) last.isLastChordInTab = true;
 
   // appending loop-delay spacers:
   // using quarter-note duration so it's simply addings loopDelay-number
   // of spacer chords, also to keep visual width added at a minimum.
-  for (let i = 0; i < loopDelay; i++) {
+  for (let i = 0; metadataMappedToLoopRange.length > 0 && i < loopDelay; i++) {
     compiledChordsMappedToLoopRange.push({
       type: "loopDelaySpacer",
       data: {
@@ -135,11 +191,7 @@ function expandFullTab({
 
   let artificialLoopsNecessary = 1;
 
-  const getChordWidth = (
-    curr:
-      | (typeof compiledChordsMappedToLoopRange)[number]
-      | PlaybackLoopDelaySpacerChord,
-  ) => {
+  const getChordWidth = (curr: PlaybackChord) => {
     if (curr.type === "tab") {
       if (curr.data.chordData.includes("|")) {
         return PLAYBACK_TAB_MEASURE_LINE_WIDTH_PX;
@@ -167,31 +219,34 @@ function expandFullTab({
     0,
   );
 
-  let totalChordsWidth = baselineTotalChordsWidth;
-
-  const baselineCompiledChords = structuredClone(
-    compiledChordsMappedToLoopRange,
-  );
-  const baselineMetadata = structuredClone(metadataMappedToLoopRange);
-
-  // Duplicate full baseline loops until the strip is wide enough for seamless scrolling.
-  // non-zero check because this was running before visiblePlaybackContainerWidth was set.
-  while (
-    visiblePlaybackContainerWidth > 0 &&
-    totalChordsWidth < visiblePlaybackContainerWidth * 2
+  // Copies share immutable chord data and timestamps. Only their position in
+  // the strip differs. Keep the baseline separate as the output grows.
+  if (
+    baselineTotalChordsWidth > 0 &&
+    baselineTotalChordsWidth < visiblePlaybackContainerWidth * 2
   ) {
-    compiledChordsMappedToLoopRange.push(...baselineCompiledChords);
-    metadataMappedToLoopRange.push(...baselineMetadata);
-
-    totalChordsWidth += baselineTotalChordsWidth;
-    artificialLoopsNecessary++;
+    artificialLoopsNecessary = Math.ceil(
+      (visiblePlaybackContainerWidth * 2) / baselineTotalChordsWidth,
+    );
+    const baselineLength = compiledChordsMappedToLoopRange.length;
+    for (let copy = 1; copy < artificialLoopsNecessary; copy++) {
+      for (let index = 0; index < baselineLength; index++) {
+        compiledChordsMappedToLoopRange.push(
+          compiledChordsMappedToLoopRange[index]!,
+        );
+        metadataMappedToLoopRange.push(metadataMappedToLoopRange[index]!);
+      }
+    }
   }
 
-  setPlaybackMetadata(metadataMappedToLoopRange);
-
   return {
-    chords: compiledChordsMappedToLoopRange,
-    artificialLoopsNecessary,
+    inputs,
+    startSeconds,
+    baseMetadata: metadataMappedToLoopRange,
+    result: {
+      chords: compiledChordsMappedToLoopRange,
+      artificialLoopsNecessary,
+    },
   };
 }
 
@@ -204,7 +259,6 @@ interface ExpandSection {
   metadata: PlaybackMetadata[];
   chords: Chord[];
   elapsedSeconds: { value: number };
-  playbackSpeed: number;
 }
 
 function expandSection({
@@ -216,7 +270,6 @@ function expandSection({
   metadata,
   chords,
   elapsedSeconds,
-  playbackSpeed,
 }: ExpandSection) {
   for (
     let subSectionIndex = 0;
@@ -244,7 +297,6 @@ function expandSection({
           compiledChords,
           metadata,
           elapsedSeconds,
-          playbackSpeed,
         });
       } else {
         expandChordSection({
@@ -258,7 +310,6 @@ function expandSection({
           metadata,
           chords,
           elapsedSeconds,
-          playbackSpeed,
         });
       }
     }
@@ -275,7 +326,6 @@ interface ExpandTabSection {
   compiledChords: (PlaybackTabChord | PlaybackStrummedChord)[];
   metadata: PlaybackMetadata[];
   elapsedSeconds: { value: number };
-  playbackSpeed: number;
 }
 
 function expandTabSection({
@@ -288,7 +338,6 @@ function expandTabSection({
   compiledChords,
   metadata,
   elapsedSeconds,
-  playbackSpeed,
 }: ExpandTabSection) {
   const data = subSection.data;
   let currentBpm = getBpmForChord(subSection.bpm, baselineBpm);
@@ -347,13 +396,12 @@ function expandTabSection({
       bpm: currentBpm,
       noteLengthMultiplier,
       noteLength,
-      elapsedSeconds: Math.floor(elapsedSeconds.value),
+      elapsedSeconds: elapsedSeconds.value,
       type: isAMeasureLine ? "ornamental" : "tab",
     });
 
     if (!isAMeasureLine) {
-      elapsedSeconds.value +=
-        60 / ((currentBpm / noteLengthMultiplier) * playbackSpeed);
+      elapsedSeconds.value += 60 / (currentBpm / noteLengthMultiplier);
     }
 
     chordData.data.chordData = chordArray;
@@ -373,7 +421,6 @@ interface ExpandChordSection {
   metadata: PlaybackMetadata[];
   chords: Chord[];
   elapsedSeconds: { value: number };
-  playbackSpeed: number;
 }
 
 function expandChordSection({
@@ -387,7 +434,6 @@ function expandChordSection({
   metadata,
   chords,
   elapsedSeconds,
-  playbackSpeed,
 }: ExpandChordSection) {
   const chordSection = subSection.data;
 
@@ -412,7 +458,6 @@ function expandChordSection({
       metadata,
       chords,
       elapsedSeconds,
-      playbackSpeed,
     });
   }
 }
@@ -430,7 +475,6 @@ interface ExpandChordSequence {
   metadata: PlaybackMetadata[];
   chords: Chord[];
   elapsedSeconds: { value: number };
-  playbackSpeed: number;
 }
 
 function expandChordSequence({
@@ -446,7 +490,6 @@ function expandChordSequence({
   metadata,
   chords,
   elapsedSeconds,
-  playbackSpeed,
 }: ExpandChordSequence) {
   const chordSequenceRepetitions = getRepetitions(chordSequence?.repetitions);
 
@@ -518,12 +561,11 @@ function expandChordSequence({
         bpm: chordBpm,
         noteLengthMultiplier,
         noteLength: noteLength,
-        elapsedSeconds: Math.floor(elapsedSeconds.value),
+        elapsedSeconds: elapsedSeconds.value,
         type: "strum",
       });
 
-      elapsedSeconds.value +=
-        60 / ((chordBpm / noteLengthMultiplier) * playbackSpeed);
+      elapsedSeconds.value += 60 / (chordBpm / noteLengthMultiplier);
 
       const prevChord = compiledChords?.at(-1);
 

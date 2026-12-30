@@ -15,6 +15,7 @@ import {
   getTabPalmMuteValues,
   type PalmMuteValue,
 } from "~/utils/palmMuteEditing";
+import type { TabState } from "~/stores/tab/types";
 import sectionIsEffectivelyEmpty from "~/utils/sectionIsEffectivelyEmpty";
 import { isTabMeasureLine, isTabNote } from "~/utils/tabNoteHelpers";
 
@@ -201,29 +202,56 @@ export const useMeasureLineBpmDisplay = (
   });
 };
 
+function createTabColumnListSelector<T extends string>(
+  sectionIndex: number,
+  subSectionIndex: number,
+  project: (column: TabSection["data"][number]) => T,
+) {
+  let previousData: TabSection["data"] | undefined;
+  let value: T[] = [];
+  return (state: TabState) => {
+    const sub = state.tabData[sectionIndex]?.data[subSectionIndex];
+    const data = sub?.type === "tab" ? sub.data : undefined;
+    if (data !== previousData) {
+      previousData = data;
+      // Fret edits change the source array without changing its structure.
+      // Check the projection once per edit, then reuse it on playback ticks.
+      if (!data) value = [];
+      else if (
+        data.length !== value.length ||
+        data.some((column, index) => project(column) !== value[index])
+      ) {
+        value = data.map(project);
+      }
+    }
+    return value;
+  };
+}
+
+function useTabColumnList<T extends string>(
+  sectionIndex: number,
+  subSectionIndex: number,
+  project: (column: TabSection["data"][number]) => T,
+) {
+  const select = useMemo(
+    () => createTabColumnListSelector(sectionIndex, subSectionIndex, project),
+    [sectionIndex, subSectionIndex, project],
+  );
+  return useTabStore(select);
+}
+
+const columnId = (column: TabSection["data"][number]) => column.id;
+const columnType = (column: TabSection["data"][number]) => column.type;
+
 export const useTabColumnIds = (
   sectionIndex: number,
   subSectionIndex: number,
-) => {
-  return useTabStoreShallow((state) => {
-    const sub = state.tabData[sectionIndex]?.data[subSectionIndex];
-    if (sub?.type !== "tab") return EMPTY_STRING_ARRAY;
-    return sub.data.map((column) => column.id);
-  });
-};
+) => useTabColumnList(sectionIndex, subSectionIndex, columnId);
 
 export const useTabColumnTypes = (
   sectionIndex: number,
   subSectionIndex: number,
-) => {
-  return useTabStoreShallow((state) => {
-    const sub = state.tabData[sectionIndex]?.data[subSectionIndex];
-    if (sub?.type !== "tab") {
-      return EMPTY_TYPE_ARRAY as ("note" | "measureLine")[];
-    }
-    return sub.data.map((column) => column.type);
-  });
-};
+) => useTabColumnList(sectionIndex, subSectionIndex, columnType);
 
 /** Single column — only this column's subscribers re-render when it changes. */
 export const useTabNoteColumnData = (
